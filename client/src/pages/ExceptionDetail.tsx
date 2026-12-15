@@ -59,6 +59,14 @@ interface ExceptionDetail {
   timeline: Array<{ id: string; action: string; actorEmail: string | null; createdAt: string }>;
 }
 
+interface MemberRow {
+  userId: string;
+  email: string;
+  displayName: string;
+  role: string;
+  status: string;
+}
+
 export function ExceptionDetailPage() {
   const { exceptionId = '' } = useParams();
   const { activeOrganizationId, user } = useSession();
@@ -82,6 +90,12 @@ export function ExceptionDetailPage() {
     queryFn: () =>
       api.get<ExceptionDetail>(`/${activeOrganizationId}/exceptions/${exceptionId}`),
     enabled: Boolean(activeOrganizationId && exceptionId),
+  });
+
+  const members = useQuery({
+    queryKey: ['shipcheck', activeOrganizationId, 'members'],
+    queryFn: () => api.get<{ members: MemberRow[] }>(`/${activeOrganizationId}/members`),
+    enabled: Boolean(activeOrganizationId),
   });
 
   const invalidate = () => {
@@ -404,10 +418,18 @@ export function ExceptionDetailPage() {
                       id={id}
                       aria-describedby={describedBy}
                       value={exception.assignedUserId ?? ''}
+                      disabled={assign.isPending}
                       onChange={(event) => assign.mutate(event.target.value || null)}
                     >
                       <option value="">Unassigned</option>
-                      {user ? <option value={user.id}>Me ({user.email})</option> : null}
+                      {(members.data?.members ?? [])
+                        .filter((member) => member.status === 'active')
+                        .map((member) => (
+                          <option key={member.userId} value={member.userId}>
+                            {member.displayName}
+                            {user && member.userId === user.id ? ' (me)' : ''}
+                          </option>
+                        ))}
                     </Select>
                   )}
                 </Field>

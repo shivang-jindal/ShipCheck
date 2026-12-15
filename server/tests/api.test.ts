@@ -358,3 +358,59 @@ describe('notification vocabulary', () => {
     expect(response.body.email.deliversMessages).toBe(false);
   });
 });
+
+describe('exception triage API', () => {
+  it('serves the queue summary and bulk actions scoped to the tenant', async () => {
+    const organizationId = ownerA.organization.id;
+    const shipment = await createShipment(agentA, organizationId, 'TRIAGE-API-1');
+
+    const created = await agentA
+      .post(`/api/v1/${organizationId}/exceptions`)
+      .send({ shipmentId: shipment.id, type: 'stalled', severity: 'high' })
+      .expect(201);
+    const exceptionId = created.body.id as string;
+    expect(exceptionId).toBeTruthy();
+
+    const summary = await agentA
+      .get(`/api/v1/${organizationId}/exceptions/summary`)
+      .expect(200);
+    expect(summary.body.totalOpen).toBeGreaterThanOrEqual(1);
+    expect(typeof summary.body.unassignedOpen).toBe('number');
+
+    const acknowledged = await agentA
+      .post(`/api/v1/${organizationId}/exceptions/bulk`)
+      .send({ exceptionIds: [exceptionId], action: 'acknowledge' })
+      .expect(200);
+    expect(acknowledged.body.updated).toBe(1);
+
+    const resolved = await agentA
+      .post(`/api/v1/${organizationId}/exceptions/bulk`)
+      .send({ exceptionIds: [exceptionId], action: 'resolve', reason: 'Carrier confirmed' })
+      .expect(200);
+    expect(resolved.body.updated).toBe(1);
+
+    // Repeating the action is honest about doing nothing.
+    const repeated = await agentA
+      .post(`/api/v1/${organizationId}/exceptions/bulk`)
+      .send({ exceptionIds: [exceptionId], action: 'resolve', reason: 'Carrier confirmed' })
+      .expect(200);
+    expect(repeated.body.updated).toBe(0);
+    expect(repeated.body.skipped[0].reason).toMatch(/Already resolved/);
+
+    // Another tenant cannot act on it: the row is simply not found.
+    const foreign = await agentB
+      .post(`/api/v1/${ownerB.organization.id}/exceptions/bulk`)
+      .send({ exceptionIds: [exceptionId], action: 'acknowledge' })
+      .expect(200);
+    expect(foreign.body.updated).toBe(0);
+    expect(foreign.body.skipped[0].reason).toMatch(/Not found in this workspace/);
+  });
+
+  it('rejects a bulk action without the reason it requires', async () => {
+    const response = await agentA
+      .post(`/api/v1/${ownerA.organization.id}/exceptions/bulk`)
+      .send({ exceptionIds: ['00000000-0000-4000-8000-000000000000'], action: 'resolve' })
+      .expect(400);
+    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+  });
+});

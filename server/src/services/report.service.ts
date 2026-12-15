@@ -6,7 +6,7 @@
  * with an explicit warning about comparability.
  */
 
-import { and, count, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 
 import { SHIPMENT_STATUS_LABELS, todayIso, type ShipmentStatus } from '@shipcheck/shared';
 
@@ -266,6 +266,73 @@ export class ReportService {
 
     const sampleSize = transit.reduce((sum, row) => sum + row.sampleSize, 0);
 
+    /*
+     * Estimated-delivery performance.
+     *
+     * `estimated_delivery_at` is a date chosen by the operator, stored at
+     * midnight UTC, so "on time" compares calendar days rather than instants:
+     * a parcel delivered at 17:00 on the estimated day is on time.
+     */
+    const etaAggregate = (
+      await this.db
+        .select({
+          deliveredWithEta: sql<number>`count(*) filter (
+            where ${shipments.deliveredAt} is not null and ${shipments.estimatedDeliveryAt} is not null
+          )::int`,
+          onTime: sql<number>`count(*) filter (
+            where ${shipments.deliveredAt} is not null
+              and ${shipments.estimatedDeliveryAt} is not null
+              and ${shipments.deliveredAt}::date <= ${shipments.estimatedDeliveryAt}::date
+          )::int`,
+          late: sql<number>`count(*) filter (
+            where ${shipments.deliveredAt} is not null
+              and ${shipments.estimatedDeliveryAt} is not null
+              and ${shipments.deliveredAt}::date > ${shipments.estimatedDeliveryAt}::date
+          )::int`,
+          averageDelayHours: sql<number>`coalesce(round(avg(
+            case when ${shipments.deliveredAt} is not null
+                      and ${shipments.estimatedDeliveryAt} is not null
+                      and ${shipments.deliveredAt}::date > ${shipments.estimatedDeliveryAt}::date
+                 then extract(epoch from (${shipments.deliveredAt} - ${shipments.estimatedDeliveryAt})) / 3600
+            end
+          )::numeric, 1), 0)::float8`,
+        })
+        .from(shipments)
+        .where(and(...filters))
+    )[0];
+
+    const atRiskFilters = [
+      ...filters,
+      isNull(shipments.archivedAt),
+      isNotNull(shipments.estimatedDeliveryAt),
+      sql`${shipments.estimatedDeliveryAt} < now()`,
+      sql`${shipments.status} not in ('delivered','returned_to_sender')`,
+    ];
+    const atRiskCount =
+      (
+        await this.db
+          .select({ total: count() })
+          .from(shipments)
+          .where(and(...atRiskFilters))
+      )[0]?.total ?? 0;
+    const atRiskRows = await this.db
+      .select({
+        shipmentId: shipments.id,
+        trackingNumber: shipments.trackingNumber,
+        customerName: shipments.customerName,
+        carrierCode: shipments.carrierCode,
+        status: shipments.status,
+        estimatedDeliveryAt: shipments.estimatedDeliveryAt,
+        lastEventAt: shipments.lastEventAt,
+      })
+      .from(shipments)
+      .where(and(...atRiskFilters))
+      .orderBy(asc(shipments.estimatedDeliveryAt))
+      .limit(10);
+
+    const deliveredWithEta = etaAggregate?.deliveredWithEta ?? 0;
+    const onTime = etaAggregate?.onTime ?? 0;
+
     return {
       range: { from, to },
       outcomes: outcomeRows.map((row) => ({
@@ -290,9 +357,34 @@ export class ReportService {
         total: value.total,
         critical: value.critical,
       })),
+      etaPerformance: {
+        deliveredWithEta,
+        onTime,
+        late: etaAggregate?.late ?? 0,
+        /** null, not 0%, when no delivered shipment has an estimate. */
+        onTimeRate:
+          deliveredWithEta > 0 ? Math.round((onTime / deliveredWithEta) * 100) : null,
+        averageDelayHours: Number(etaAggregate?.averageDelayHours ?? 0),
+        atRiskCount,
+        atRisk: atRiskRows.map((row) => ({
+          shipmentId: row.shipmentId,
+          trackingNumber: row.trackingNumber,
+          customerName: row.customerName,
+          carrierCode: row.carrierCode,
+          carrierName: carrierName(row.carrierCode),
+          status: row.status as ShipmentStatus,
+          estimatedDeliveryAt: row.estimatedDeliveryAt!.toISOString(),
+          lastEventAt: row.lastEventAt?.toISOString() ?? null,
+          daysLate: Math.max(
+            0,
+            Math.floor((Date.now() - row.estimatedDeliveryAt!.getTime()) / 86_400_000),
+          ),
+        })),
+      },
       delayAging: await this.delayBuckets(organizationId, from, to),
       warnings: [
         `Average transit time is based on ${sampleSize} delivered shipment(s) with both a ship date and a delivery date. Small samples are not comparable.`,
+        'On-time rate only counts delivered shipments that had an estimated delivery date. It is null when nothing in range has both dates.',
         'Carrier performance is not ranked. Routes, services and data quality differ, so a comparison here would be misleading.',
         'Manual entries are included and labelled as manual; they are not carrier-confirmed data.',
       ],
@@ -315,10 +407,10 @@ export class ReportService {
       );
 
     const buckets = [
-      { label: 'Under 4 hours', maxHours: 4, count: 0 },
-      { label: '4-24 hours', maxHours: 24, count: 0 },
-      { label: '1-3 days', maxHours: 72, count: 0 },
-      { label: 'More than 3 days', maxHours: Number.POSITIVE_INFINITY, count: 0 },
+      { label: 'Under 4 hours', maxHours: 4, count: 0, totalHours: 0 },
+      { label: '4-24 hours', maxHours: 24, count: 0, totalHours: 0 },
+      { label: '1-3 days', maxHours: 72, count: 0, totalHours: 0 },
+      { label: 'More than 3 days', maxHours: Number.POSITIVE_INFINITY, count: 0, totalHours: 0 },
     ];
 
     for (const row of rows) {
@@ -328,11 +420,17 @@ export class ReportService {
       for (const bucket of buckets) {
         if (hours < bucket.maxHours) {
           bucket.count += 1;
+          bucket.totalHours += hours;
           break;
         }
       }
     }
-    return buckets;
+    return buckets.map((bucket) => ({
+      label: bucket.label,
+      maxHours: bucket.maxHours,
+      count: bucket.count,
+      averageHours: bucket.count > 0 ? Math.round(bucket.totalHours / bucket.count) : 0,
+    }));
   }
 
   async countShipments(organizationId: string) {

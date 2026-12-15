@@ -72,3 +72,5 @@ html[data-theme='dark'] {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
 }
+.dashboard-hero { background: linear-gradient(110deg, #172033 0%, #24354e 62%, #b45309 180%); }
+.dashboard-kicker { color: #ffc55a; font-size: .7rem; font-weight: 700; letter-spacing: .15em; text-transform: uppercase; }

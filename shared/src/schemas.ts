@@ -193,11 +193,14 @@ export const manualEventSchema = z.object({
 /* -------------------------------------------------------------------------- */
 
 export const exceptionListQuerySchema = paginationSchema.extend({
-  status: z.enum(['all', 'open', 'acknowledged', 'resolved', 'dismissed']).default('open'),
+  status: z
+    .enum(['all', 'active', 'open', 'acknowledged', 'resolved', 'dismissed'])
+    .default('open'),
   type: z.enum(['all', ...EXCEPTION_TYPES]).default('all'),
   severity: z.enum(['all', ...EXCEPTION_SEVERITIES]).default('all'),
   shipmentId: uuid.optional(),
   assignedToMe: z.coerce.boolean().optional(),
+  unassigned: z.coerce.boolean().optional(),
 });
 
 export const createExceptionSchema = z.object({
@@ -220,6 +223,40 @@ export const resolveExceptionSchema = z.object({
   status: z.enum(['resolved', 'dismissed']).default('resolved'),
   reason: z.string().trim().min(3, 'Give a reason').max(500),
 });
+
+/**
+ * One action applied to many exceptions at once.
+ *
+ * The same rules as the single-item routes apply to every selected row, and
+ * the service reports per-row skips instead of pretending every row changed:
+ * an already-closed exception is never silently reopened by a bulk action.
+ */
+export const bulkExceptionActionSchema = z
+  .object({
+    exceptionIds: z.array(uuid).min(1, 'Select at least one exception').max(50),
+    action: z.enum(['acknowledge', 'assign', 'resolve', 'dismiss']),
+    assignedUserId: uuid.nullable().optional(),
+    reason: z.string().trim().max(500).optional(),
+  })
+  .superRefine((value, context) => {
+    if (value.action === 'assign' && value.assignedUserId === undefined) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['assignedUserId'],
+        message: 'Choose a team member to assign.',
+      });
+    }
+    if (
+      (value.action === 'resolve' || value.action === 'dismiss') &&
+      (value.reason?.length ?? 0) < 3
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['reason'],
+        message: 'Give a reason of at least 3 characters.',
+      });
+    }
+  });
 
 /* -------------------------------------------------------------------------- */
 /* Imports                                                                    */

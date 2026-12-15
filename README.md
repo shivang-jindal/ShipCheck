@@ -16,6 +16,8 @@
 - **Carrier-Agnostic**: REST adapter + webhook ingest — no carrier lock-in
 - **Tracking**: Manual entry + CSV import, public tracking pages
 - **Exceptions**: Delay/delivery/loss detection with severity & SLAs
+- **Triage Queue**: Summary counters, bulk acknowledge/assign/resolve/dismiss, team assignment
+- **ETA Analytics**: On-time rate, late-delivery delay and open shipments past their estimate
 - **Webhooks**: HMAC-verified ingest from carriers
 - **Imports**: CSV/JSON bulk import with deduplication
 - **Public Pages**: Branded tracking pages for customers
@@ -116,7 +118,7 @@ server (`npm run db:seed && npm run dev`).
 | `npm run dev` | Start dev servers (client + server) |
 | `npm run build` | Production build |
 | `npm run verify` | Typecheck + Lint + Test + Build |
-| `npm test` | Unit/integration tests (54 passing) |
+| `npm test` | Unit/integration tests (58 passing) |
 | `npm run db:generate` | Generate Drizzle migrations |
 | `npm run db:migrate` | Run migrations |
 

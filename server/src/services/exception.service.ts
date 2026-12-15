@@ -10,11 +10,13 @@
  *    shipment staleness, not by poll failure.
  */
 
-import { and, asc, count, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 
 import {
   EXCEPTION_STATUSES,
   EXCEPTION_TYPE_LABELS,
+  type BulkExceptionResult,
+  type ExceptionQueueSummary,
   type ExceptionSeverity,
   type ExceptionType,
   type Paginated,
@@ -22,9 +24,16 @@ import {
 } from '@shipcheck/shared';
 
 import type { AppDatabase } from '../db/client.js';
-import { exceptionComments, shipmentExceptions, shipments, users } from '../db/schema.js';
+import {
+  exceptionComments,
+  memberships,
+  shipmentExceptions,
+  shipments,
+  users,
+} from '../db/schema.js';
 import { notFound, unprocessable } from '../errors.js';
 import type { AuditService } from './audit.service.js';
+import { carrierName } from './shipment.service.js';
 
 export interface ExceptionInput {
   shipmentId: string;
@@ -48,19 +57,32 @@ export class ExceptionService {
       type: string;
       severity: string;
       shipmentId?: string;
-      assignedToMe?: string;
+      assignedToMe?: boolean;
+      unassigned?: boolean;
+      /** Resolved by the route from the session; never trusted from the query string. */
+      currentUserId?: string;
     },
   ): Promise<Paginated<ShipmentExceptionView>> {
     const filters = [eq(shipmentExceptions.organizationId, organizationId)];
     if (query.status === 'all') {
       filters.push(inArray(shipmentExceptions.status, EXCEPTION_STATUSES));
+    } else if (query.status === 'active') {
+      filters.push(inArray(shipmentExceptions.status, ['open', 'acknowledged']));
     } else {
       filters.push(eq(shipmentExceptions.status, query.status));
     }
     if (query.type !== 'all') filters.push(eq(shipmentExceptions.type, query.type));
     if (query.severity !== 'all') filters.push(eq(shipmentExceptions.severity, query.severity));
     if (query.shipmentId) filters.push(eq(shipmentExceptions.shipmentId, query.shipmentId));
-    if (query.assignedToMe) filters.push(eq(shipmentExceptions.assignedUserId, query.assignedToMe));
+    if (query.assignedToMe) {
+      // "Mine" means the signed-in user, not the string "true".
+      filters.push(
+        query.currentUserId
+          ? eq(shipmentExceptions.assignedUserId, query.currentUserId)
+          : sql`false`,
+      );
+    }
+    if (query.unassigned) filters.push(isNull(shipmentExceptions.assignedUserId));
 
     const where = and(...filters);
     const rows = await this.db
@@ -139,14 +161,49 @@ export class ExceptionService {
   }
 
   async detail(organizationId: string, exceptionId: string) {
-    const exception = await this.get(organizationId, exceptionId);
+    const rows = await this.db
+      .select({
+        id: shipmentExceptions.id,
+        shipmentId: shipmentExceptions.shipmentId,
+        type: shipmentExceptions.type,
+        severity: shipmentExceptions.severity,
+        status: shipmentExceptions.status,
+        detail: shipmentExceptions.detail,
+        assignedUserId: shipmentExceptions.assignedUserId,
+        assignedUserName: users.displayName,
+        openedAt: shipmentExceptions.openedAt,
+        acknowledgedAt: shipmentExceptions.acknowledgedAt,
+        resolvedAt: shipmentExceptions.resolvedAt,
+        resolutionReason: shipmentExceptions.resolutionReason,
+        lastNotifiedAt: shipmentExceptions.lastNotifiedAt,
+        reopenCount: shipmentExceptions.reopenCount,
+        trackingNumber: shipments.trackingNumber,
+        carrierCode: shipments.carrierCode,
+        customerName: shipments.customerName,
+        shipmentStatus: shipments.status,
+        lastEventAt: shipments.lastEventAt,
+      })
+      .from(shipmentExceptions)
+      .innerJoin(shipments, eq(shipments.id, shipmentExceptions.shipmentId))
+      .leftJoin(users, eq(users.id, shipmentExceptions.assignedUserId))
+      .where(
+        and(
+          eq(shipmentExceptions.id, exceptionId),
+          eq(shipmentExceptions.organizationId, organizationId),
+        ),
+      )
+      .limit(1);
+    const exception = rows[0];
+    if (!exception) throw notFound('Exception');
+
     const comments = await this.db
       .select({
         id: exceptionComments.id,
         comment: exceptionComments.comment,
         visibility: exceptionComments.visibility,
         createdAt: exceptionComments.createdAt,
-        author: users.displayName,
+        authorName: users.displayName,
+        authorEmail: users.email,
       })
       .from(exceptionComments)
       .leftJoin(users, eq(users.id, exceptionComments.userId))
@@ -157,11 +214,13 @@ export class ExceptionService {
     return {
       exception: {
         ...exception,
+        carrierName: carrierName(exception.carrierCode),
         typeLabel: EXCEPTION_TYPE_LABELS[exception.type as ExceptionType] ?? exception.type,
         openedAt: exception.openedAt.toISOString(),
         acknowledgedAt: exception.acknowledgedAt?.toISOString() ?? null,
         resolvedAt: exception.resolvedAt?.toISOString() ?? null,
         lastNotifiedAt: exception.lastNotifiedAt?.toISOString() ?? null,
+        lastEventAt: exception.lastEventAt?.toISOString() ?? null,
       },
       comments: comments.map((comment) => ({
         ...comment,
@@ -300,10 +359,18 @@ export class ExceptionService {
     await this.get(organizationId, exceptionId);
 
     if (assigneeId) {
+      // The assignee must be an active member of THIS organization. Checking
+      // only `users` would let a reference cross the tenant boundary.
       const member = await this.db
-        .select({ id: users.id })
-        .from(users)
-        .where(eq(users.id, assigneeId))
+        .select({ id: memberships.id })
+        .from(memberships)
+        .where(
+          and(
+            eq(memberships.organizationId, organizationId),
+            eq(memberships.userId, assigneeId),
+            eq(memberships.status, 'active'),
+          ),
+        )
         .limit(1);
       if (!member[0]) throw notFound('Member');
     }
@@ -417,8 +484,132 @@ export class ExceptionService {
     return updated[0]!;
   }
 
-  /** Counts used by the operations dashboard. */
-  async summary(organizationId: string) {
+  /**
+   * Apply one triage action to many exceptions.
+   *
+   * Every row is handled independently and the result says exactly what
+   * happened: closed exceptions are skipped, never silently reopened, and the
+   * count of changed rows comes from the database, not from the request size.
+   */
+  async bulkAction(
+    organizationId: string,
+    actorUserId: string,
+    input: {
+      exceptionIds: string[];
+      action: 'acknowledge' | 'assign' | 'resolve' | 'dismiss';
+      assignedUserId?: string | null;
+      reason?: string;
+    },
+  ): Promise<BulkExceptionResult> {
+    const ids = [...new Set(input.exceptionIds)];
+
+    if (input.action === 'assign' && input.assignedUserId) {
+      const member = await this.db
+        .select({ id: memberships.id })
+        .from(memberships)
+        .where(
+          and(
+            eq(memberships.organizationId, organizationId),
+            eq(memberships.userId, input.assignedUserId),
+            eq(memberships.status, 'active'),
+          ),
+        )
+        .limit(1);
+      if (!member[0]) throw notFound('Member');
+    }
+
+    const rows = await this.db
+      .select({
+        id: shipmentExceptions.id,
+        status: shipmentExceptions.status,
+        assignedUserId: shipmentExceptions.assignedUserId,
+        acknowledgedAt: shipmentExceptions.acknowledgedAt,
+      })
+      .from(shipmentExceptions)
+      .where(
+        and(
+          eq(shipmentExceptions.organizationId, organizationId),
+          inArray(shipmentExceptions.id, ids),
+        ),
+      );
+    const found = new Map(rows.map((row) => [row.id, row]));
+
+    const skipped: Array<{ id: string; reason: string }> = [];
+    let updated = 0;
+
+    for (const id of ids) {
+      const exception = found.get(id);
+      if (!exception) {
+        skipped.push({ id, reason: 'Not found in this workspace' });
+        continue;
+      }
+      if (exception.status !== 'open' && exception.status !== 'acknowledged') {
+        skipped.push({ id, reason: `Already ${exception.status}` });
+        continue;
+      }
+
+      const now = new Date();
+      const patch =
+        input.action === 'acknowledge'
+          ? {
+              status: 'acknowledged',
+              acknowledgedAt: exception.acknowledgedAt ?? now,
+              assignedUserId: exception.assignedUserId ?? actorUserId,
+              updatedAt: now,
+            }
+          : input.action === 'assign'
+            ? { assignedUserId: input.assignedUserId ?? null, updatedAt: now }
+            : {
+                status: input.action === 'resolve' ? 'resolved' : 'dismissed',
+                resolvedAt: now,
+                resolutionReason: input.reason ?? '',
+                updatedAt: now,
+              };
+
+      const changed = await this.db
+        .update(shipmentExceptions)
+        .set(patch)
+        .where(
+          and(
+            eq(shipmentExceptions.id, id),
+            eq(shipmentExceptions.organizationId, organizationId),
+            inArray(shipmentExceptions.status, ['open', 'acknowledged']),
+          ),
+        )
+        .returning({ id: shipmentExceptions.id });
+
+      if (changed.length === 0) {
+        skipped.push({ id, reason: 'Changed by someone else while triaging' });
+        continue;
+      }
+
+      await this.audit.record({
+        organizationId,
+        actorUserId,
+        action:
+          input.action === 'assign'
+            ? 'exception.assigned'
+            : input.action === 'acknowledge'
+              ? 'exception.acknowledged'
+              : input.action === 'resolve'
+                ? 'exception.resolved'
+                : 'exception.dismissed',
+        entityType: 'exception',
+        entityId: id,
+        metadata: {
+          bulk: true,
+          ...(input.action === 'assign' ? { assignedUserId: input.assignedUserId ?? null } : {}),
+          ...(input.reason ? { reason: input.reason } : {}),
+        },
+      });
+      updated += 1;
+    }
+
+    return { action: input.action, requested: ids.length, updated, skipped };
+  }
+
+  /** Counts used by the operations dashboard and the exception queue header. */
+  async summary(organizationId: string): Promise<ExceptionQueueSummary> {
     const rows = await this.db
       .select({
         status: shipmentExceptions.status,
@@ -431,7 +622,6 @@ export class ExceptionService {
 
     const byStatus: Record<string, number> = {};
     const bySeverity: Record<string, number> = {};
-    let oldestOpenHours = 0;
 
     for (const row of rows) {
       byStatus[row.status] = (byStatus[row.status] ?? 0) + row.count;
@@ -440,24 +630,39 @@ export class ExceptionService {
       }
     }
 
+    const openWhere = and(
+      eq(shipmentExceptions.organizationId, organizationId),
+      inArray(shipmentExceptions.status, ['open', 'acknowledged']),
+    );
+    const open = (
+      await this.db
+        .select({
+          total: sql<number>`count(*)::int`,
+          unassigned: sql<number>`count(*) filter (where ${shipmentExceptions.assignedUserId} is null)::int`,
+        })
+        .from(shipmentExceptions)
+        .where(openWhere)
+    )[0];
+
     const oldest = (
       await this.db
         .select({ openedAt: shipmentExceptions.openedAt })
         .from(shipmentExceptions)
-        .where(
-          and(
-            eq(shipmentExceptions.organizationId, organizationId),
-            inArray(shipmentExceptions.status, ['open', 'acknowledged']),
-          ),
-        )
+        .where(openWhere)
         .orderBy(asc(shipmentExceptions.openedAt))
         .limit(1)
     )[0];
-    if (oldest) {
-      oldestOpenHours = Math.round((Date.now() - oldest.openedAt.getTime()) / 3_600_000);
-    }
+    const oldestOpenHours = oldest
+      ? Math.max(0, Math.round((Date.now() - oldest.openedAt.getTime()) / 3_600_000))
+      : 0;
 
-    return { byStatus, bySeverity, oldestOpenHours };
+    return {
+      byStatus,
+      bySeverity,
+      totalOpen: open?.total ?? 0,
+      unassignedOpen: open?.unassigned ?? 0,
+      oldestOpenHours,
+    };
   }
 
   /** Exceptions opened between two instants (for the analytics screen). */

@@ -289,13 +289,12 @@ but the trigger is not connected. This is listed as remaining work in
 [IMPLEMENTATION_STATUS.md §7](IMPLEMENTATION_STATUS.md), not described as
 working.
 
-### 4.6 Assignment is not tenant-checked
+### 4.6 Assignment is tenant-checked
 
-`ExceptionService.assign` validates that the target id exists in `users`, but it
-does **not** verify that the user is a member of the organization. A member with
-`exception.resolve` can therefore set `assigned_user_id` to a user id belonging
-to a different tenant. No tenant data is exposed — only a display name is later
-joined — but the reference crosses a tenant boundary and should be scoped.
+Both `ExceptionService.assign` and the bulk assign action require the target to
+be an **active member of the same organization**; anything else is a `404`. The
+client only offers active members from `GET /members`, and the server does not
+trust that list.
 
 ---
 

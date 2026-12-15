@@ -1,7 +1,7 @@
-/** Exception queue: triage, assign, acknowledge, resolve (C3.4). */
+/** Exception queue: summary, filters, bulk triage, assign, acknowledge, resolve (C3.4). */
 
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 
 import {
@@ -11,13 +11,16 @@ import {
   EXCEPTION_STATUS_LABELS,
   EXCEPTION_TYPES,
   EXCEPTION_TYPE_LABELS,
+  type BulkExceptionResult,
+  type ExceptionQueueSummary,
   type Paginated,
   type ShipmentExceptionView,
 } from '@shipcheck/shared';
 
-import { api } from '../lib/api';
-import { useSession } from '../lib/session';
-import { Card, EmptyState, PageHeader, Select } from '../components/ui';
+import { api, ApiError } from '../lib/api';
+import { useToast } from '../components/Toast';
+import { usePermission, useSession } from '../lib/session';
+import { Button, Card, EmptyState, Input, PageHeader, Select } from '../components/ui';
 import {
   Column,
   DataTable,
@@ -27,15 +30,66 @@ import {
   SeverityBadge,
 } from '../components/patterns';
 
+interface MemberRow {
+  userId: string;
+  email: string;
+  displayName: string;
+  role: string;
+  status: string;
+}
+
+type BulkAction = 'acknowledge' | 'assign' | 'resolve' | 'dismiss';
+
+const BULK_ACTION_LABELS: Record<BulkAction, string> = {
+  acknowledge: 'Acknowledge',
+  assign: 'Assign',
+  resolve: 'Resolve',
+  dismiss: 'Dismiss',
+};
+
 export function ExceptionsPage() {
   const { activeOrganizationId } = useSession();
+  const canResolve = usePermission('exception.resolve');
+  const toast = useToast();
+  const queryClient = useQueryClient();
+
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState<string>('open');
   const [severity, setSeverity] = useState<string>('all');
   const [type, setType] = useState<string>('all');
+  const [assignedToMe, setAssignedToMe] = useState(false);
+  const [unassigned, setUnassigned] = useState(false);
+
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [bulkAction, setBulkAction] = useState<BulkAction>('acknowledge');
+  const [bulkAssignee, setBulkAssignee] = useState('');
+  const [bulkReason, setBulkReason] = useState('');
+
+  // A selection must never outlive the filters that produced it: acting on
+  // rows the operator can no longer see would be a surprise.
+  useEffect(() => {
+    setSelected(new Set());
+  }, [page, status, severity, type, assignedToMe, unassigned]);
+
+  const summary = useQuery({
+    queryKey: ['shipcheck', activeOrganizationId, 'exceptions', 'summary'],
+    queryFn: () =>
+      api.get<ExceptionQueueSummary>(`/${activeOrganizationId}/exceptions/summary`),
+    enabled: Boolean(activeOrganizationId),
+  });
 
   const exceptions = useQuery({
-    queryKey: ['shipcheck', activeOrganizationId, 'exceptions', page, status, severity, type],
+    queryKey: [
+      'shipcheck',
+      activeOrganizationId,
+      'exceptions',
+      page,
+      status,
+      severity,
+      type,
+      assignedToMe,
+      unassigned,
+    ],
     queryFn: () =>
       api.get<Paginated<ShipmentExceptionView>>(
         `/${activeOrganizationId}/exceptions?${new URLSearchParams({
@@ -44,12 +98,101 @@ export function ExceptionsPage() {
           status,
           severity,
           type,
+          ...(assignedToMe ? { assignedToMe: 'true' } : {}),
+          ...(unassigned ? { unassigned: 'true' } : {}),
         })}`,
       ),
     enabled: Boolean(activeOrganizationId),
   });
 
+  const members = useQuery({
+    queryKey: ['shipcheck', activeOrganizationId, 'members'],
+    queryFn: () => api.get<{ members: MemberRow[] }>(`/${activeOrganizationId}/members`),
+    enabled: Boolean(activeOrganizationId) && bulkAction === 'assign',
+  });
+
+  const bulk = useMutation({
+    mutationFn: () => {
+      if ((bulkAction === 'resolve' || bulkAction === 'dismiss') && bulkReason.trim().length < 3) {
+        throw new ApiError(
+          400,
+          {
+            error: {
+              code: 'VALIDATION_ERROR',
+              message: 'Give a reason of at least 3 characters.',
+              requestId: '',
+            },
+          },
+          'Give a reason of at least 3 characters.',
+        );
+      }
+      return api.post<BulkExceptionResult>(`/${activeOrganizationId}/exceptions/bulk`, {
+        exceptionIds: [...selected],
+        action: bulkAction,
+        ...(bulkAction === 'assign' ? { assignedUserId: bulkAssignee || null } : {}),
+        ...(bulkAction === 'resolve' || bulkAction === 'dismiss'
+          ? { reason: bulkReason.trim() }
+          : {}),
+      });
+    },
+    onSuccess: (result) => {
+      setSelected(new Set());
+      setBulkReason('');
+      toast.success(
+        `${result.updated} exception${result.updated === 1 ? '' : 's'} updated${
+          result.skipped.length > 0 ? `, ${result.skipped.length} skipped` : ''
+        }.`,
+      );
+      void queryClient.invalidateQueries({ queryKey: ['shipcheck', activeOrganizationId] });
+    },
+    onError: (error) => {
+      toast.error(error instanceof ApiError ? error.message : 'The bulk action failed.');
+    },
+  });
+
+  const rows = exceptions.data?.items ?? [];
+  const allOnPageSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
+
+  const toggleRow = (id: string) => {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleAllOnPage = () => {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (allOnPageSelected) rows.forEach((row) => next.delete(row.id));
+      else rows.forEach((row) => next.add(row.id));
+      return next;
+    });
+  };
+
   const columns: Column<ShipmentExceptionView>[] = [
+    {
+      key: 'select',
+      header: (
+        <input
+          type="checkbox"
+          className="h-4 w-4 rounded border-line-strong"
+          aria-label="Select every exception on this page"
+          checked={allOnPageSelected}
+          onChange={toggleAllOnPage}
+        />
+      ),
+      render: (row) => (
+        <input
+          type="checkbox"
+          className="h-4 w-4 rounded border-line-strong"
+          aria-label={`Select exception for ${row.trackingNumber}`}
+          checked={selected.has(row.id)}
+          onChange={() => toggleRow(row.id)}
+        />
+      ),
+    },
     {
       key: 'trackingNumber',
       header: 'Shipment',
@@ -75,7 +218,12 @@ export function ExceptionsPage() {
     {
       key: 'assignedUserName',
       header: 'Assigned',
-      render: (row) => row.assignedUserName ?? <span className="text-ink-subtle">Unassigned</span>,
+      render: (row) =>
+        row.assignedUserName ?? (
+          <span className="text-ink-subtle">
+            Unassigned{row.assignedUserId ? ' (left the team)' : ''}
+          </span>
+        ),
     },
     {
       key: 'ageHours',
@@ -98,12 +246,80 @@ export function ExceptionsPage() {
     },
   ];
 
+  const summaryChip = (
+    label: string,
+    value: string,
+    active: boolean,
+    onClick: () => void,
+  ) => (
+    <button
+      key={label}
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={
+        active
+          ? 'rounded-full border border-brand-400 bg-brand-50 px-3 py-1 text-[13px] font-medium text-brand-700'
+          : 'rounded-full border border-line-strong bg-white px-3 py-1 text-[13px] text-ink-muted hover:bg-surface-sunken hover:text-ink'
+      }
+    >
+      {label} <span className="tabular font-semibold text-ink">{value}</span>
+    </button>
+  );
+
   return (
     <>
       <PageHeader
         title="Exceptions"
         description="Shipments that need a human decision. Resolving records what you did and why."
       />
+
+      {summary.data ? (
+        <div className="mb-4 flex flex-wrap items-center gap-2" aria-label="Exception queue summary">
+          {summaryChip('Open', String(summary.data.byStatus.open ?? 0), status === 'open', () => {
+            setStatus('open');
+            setSeverity('all');
+            setUnassigned(false);
+            setAssignedToMe(false);
+            setPage(1);
+          })}
+          {summaryChip(
+            'Acknowledged',
+            String(summary.data.byStatus.acknowledged ?? 0),
+            status === 'acknowledged',
+            () => {
+              setStatus('acknowledged');
+              setSeverity('all');
+              setUnassigned(false);
+              setAssignedToMe(false);
+              setPage(1);
+            },
+          )}
+          {summaryChip('Unassigned', String(summary.data.unassignedOpen), unassigned, () => {
+            const next = !unassigned;
+            setUnassigned(next);
+            if (next) {
+              setStatus('active');
+              setSeverity('all');
+              setAssignedToMe(false);
+            }
+            setPage(1);
+          })}
+          {summaryChip(
+            'Critical (active)',
+            String(summary.data.bySeverity.critical ?? 0),
+            severity === 'critical',
+            () => {
+              setStatus('active');
+              setSeverity('critical');
+              setPage(1);
+            },
+          )}
+          <span className="text-[13px] text-ink-muted">
+            Oldest open exception: <span className="tabular">{summary.data.oldestOpenHours}h</span>
+          </span>
+        </div>
+      ) : null}
 
       <Card>
         <div className="flex flex-wrap items-end gap-3 border-b border-line p-3">
@@ -120,6 +336,7 @@ export function ExceptionsPage() {
               }}
             >
               <option value="all">All statuses</option>
+              <option value="active">Active (open + acknowledged)</option>
               {EXCEPTION_STATUSES.map((value) => (
                 <option key={value} value={value}>
                   {EXCEPTION_STATUS_LABELS[value]}
@@ -167,12 +384,94 @@ export function ExceptionsPage() {
               ))}
             </Select>
           </div>
+          <label className="flex h-10 items-center gap-2 text-[13px] text-ink">
+            <input
+              type="checkbox"
+              className="h-4 w-4 rounded border-line-strong"
+              checked={assignedToMe}
+              onChange={(event) => {
+                setAssignedToMe(event.target.checked);
+                if (event.target.checked) setUnassigned(false);
+                setPage(1);
+              }}
+            />
+            Assigned to me
+          </label>
         </div>
+
+        {selected.size > 0 ? (
+          <div className="flex flex-wrap items-end gap-3 border-b border-line bg-surface-sunken p-3">
+            <p className="pb-2 text-[13px] font-medium text-ink" aria-live="polite">
+              {selected.size} selected
+            </p>
+            <div>
+              <label htmlFor="bulk-action" className="mb-1 block text-xs font-medium text-ink-muted">
+                Action
+              </label>
+              <Select
+                id="bulk-action"
+                value={bulkAction}
+                onChange={(event) => setBulkAction(event.target.value as BulkAction)}
+              >
+                {(Object.keys(BULK_ACTION_LABELS) as BulkAction[]).map((action) => (
+                  <option key={action} value={action}>
+                    {BULK_ACTION_LABELS[action]}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            {bulkAction === 'assign' ? (
+              <div>
+                <label htmlFor="bulk-assignee" className="mb-1 block text-xs font-medium text-ink-muted">
+                  Team member
+                </label>
+                <Select
+                  id="bulk-assignee"
+                  value={bulkAssignee}
+                  onChange={(event) => setBulkAssignee(event.target.value)}
+                >
+                  <option value="">Unassigned</option>
+                  {(members.data?.members ?? [])
+                    .filter((member) => member.status === 'active')
+                    .map((member) => (
+                      <option key={member.userId} value={member.userId}>
+                        {member.displayName} ({member.email})
+                      </option>
+                    ))}
+                </Select>
+              </div>
+            ) : null}
+            {bulkAction === 'resolve' || bulkAction === 'dismiss' ? (
+              <div className="min-w-64 flex-1">
+                <label htmlFor="bulk-reason" className="mb-1 block text-xs font-medium text-ink-muted">
+                  Reason (kept in the audit trail)
+                </label>
+                <Input
+                  id="bulk-reason"
+                  value={bulkReason}
+                  onChange={(event) => setBulkReason(event.target.value)}
+                  placeholder="What was done, and why"
+                />
+              </div>
+            ) : null}
+            <Button
+              variant="primary"
+              loading={bulk.isPending}
+              disabled={!canResolve}
+              onClick={() => bulk.mutate()}
+            >
+              {canResolve ? `Apply to ${selected.size}` : 'Your role cannot triage'}
+            </Button>
+            <Button variant="ghost" onClick={() => setSelected(new Set())}>
+              Clear
+            </Button>
+          </div>
+        ) : null}
 
         <DataTable
           caption="Shipment exceptions"
           columns={columns}
-          rows={exceptions.data?.items ?? []}
+          rows={rows}
           getRowKey={(row) => row.id}
           loading={exceptions.isLoading}
           error={exceptions.isError ? 'Could not load exceptions.' : null}

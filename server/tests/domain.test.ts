@@ -298,6 +298,157 @@ describe('carrier boundary is honest (C3.2)', () => {
   });
 });
 
+describe('exception triage queue', () => {
+  it('bulk-triages only active exceptions and reports what was skipped', async () => {
+    const { user, organization } = await seedTenant(context, {
+      email: 'bulk@test.local',
+      organizationName: 'Bulk Co',
+    });
+
+    const shipmentIds: string[] = [];
+    for (let index = 0; index < 3; index += 1) {
+      const created = await context.services.shipments.create(
+        organization.id,
+        user.id,
+        shipmentInput({ trackingNumber: `BULK-${index}` }),
+      );
+      shipmentIds.push(created.shipment.id);
+    }
+
+    const opened = [];
+    for (const shipmentId of shipmentIds) {
+      opened.push(
+        await context.services.exceptions.open(organization.id, {
+          shipmentId,
+          type: 'stalled',
+          severity: 'high',
+          createdBy: user.id,
+        }),
+      );
+    }
+
+    const acknowledged = await context.services.exceptions.bulkAction(organization.id, user.id, {
+      exceptionIds: opened.map((row) => row.id),
+      action: 'acknowledge',
+    });
+    expect(acknowledged.updated).toBe(3);
+    expect(acknowledged.skipped).toHaveLength(0);
+
+    const assigned = await context.services.exceptions.bulkAction(organization.id, user.id, {
+      exceptionIds: [opened[0]!.id, opened[1]!.id],
+      action: 'assign',
+      assignedUserId: user.id,
+    });
+    expect(assigned.updated).toBe(2);
+
+    // Close one through the single-item route, then ask the bulk action for
+    // both: the closed one must be skipped, never silently reopened.
+    await context.services.exceptions.resolve(organization.id, user.id, opened[1]!.id, {
+      status: 'resolved',
+      reason: 'Carrier confirmed delivery',
+    });
+    const resolved = await context.services.exceptions.bulkAction(organization.id, user.id, {
+      exceptionIds: [opened[0]!.id, opened[1]!.id],
+      action: 'resolve',
+      reason: 'Customer collected the parcel',
+    });
+    expect(resolved.updated).toBe(1);
+    expect(resolved.skipped).toHaveLength(1);
+    expect(resolved.skipped[0]?.reason).toMatch(/Already resolved/);
+
+    const summary = await context.services.exceptions.summary(organization.id);
+    expect(summary.totalOpen).toBe(1);
+    expect(summary.byStatus.acknowledged).toBe(1);
+    expect(summary.unassignedOpen).toBe(0);
+
+    // "Assigned to me" compares against the signed-in user id, not the string
+    // "true", so it must never return someone else's rows.
+    const mine = await context.services.exceptions.list(organization.id, {
+      page: 1,
+      pageSize: 25,
+      status: 'all',
+      type: 'all',
+      severity: 'all',
+      assignedToMe: true,
+      currentUserId: user.id,
+    });
+    expect(mine.items.length).toBeGreaterThan(0);
+    expect(mine.items.every((row) => row.assignedUserId === user.id)).toBe(true);
+
+    // The detail view joins the shipment facts the triage screen renders.
+    const detail = await context.services.exceptions.detail(
+      organization.id,
+      opened[0]!.id,
+    );
+    expect(detail.exception.trackingNumber).toBe('BULK-0');
+    expect(detail.exception.carrierName).toBe('Manual / unknown carrier');
+    expect(detail.exception.shipmentStatus).toBeTruthy();
+  });
+});
+
+describe('estimated delivery performance (C3.9)', () => {
+  it('scores deliveries against the estimate and lists open shipments past it', async () => {
+    const { user, organization } = await seedTenant(context, {
+      email: 'eta@test.local',
+      organizationName: 'ETA Co',
+    });
+
+    const onTime = await context.services.shipments.create(
+      organization.id,
+      user.id,
+      shipmentInput({ trackingNumber: 'ETA-ON-TIME', estimatedDeliveryAt: '2026-03-10' }),
+    );
+    await context.services.shipments.appendEvent(organization.id, onTime.shipment.id, {
+      source: 'carrier',
+      eventCode: 'delivered',
+      description: 'Delivered in the afternoon',
+      eventAt: new Date('2026-03-10T17:00:00.000Z'),
+      providerEventId: 'eta-on-time',
+    });
+
+    const late = await context.services.shipments.create(
+      organization.id,
+      user.id,
+      shipmentInput({ trackingNumber: 'ETA-LATE', estimatedDeliveryAt: '2026-03-10' }),
+    );
+    await context.services.shipments.appendEvent(organization.id, late.shipment.id, {
+      source: 'carrier',
+      eventCode: 'delivered',
+      description: 'Delivered three days late',
+      eventAt: new Date('2026-03-13T09:00:00.000Z'),
+      providerEventId: 'eta-late',
+    });
+
+    const atRisk = await context.services.shipments.create(
+      organization.id,
+      user.id,
+      shipmentInput({ trackingNumber: 'ETA-RISK', estimatedDeliveryAt: '2020-01-01' }),
+    );
+    await context.services.shipments.appendEvent(organization.id, atRisk.shipment.id, {
+      source: 'carrier',
+      eventCode: 'in_transit',
+      description: 'Still moving',
+      eventAt: new Date('2020-01-02T09:00:00.000Z'),
+      providerEventId: 'eta-risk',
+    });
+
+    const report = await context.services.reports.deliveryReport(organization.id, {
+      from: '2020-01-01',
+      to: '2030-12-31',
+    });
+
+    expect(report.etaPerformance.deliveredWithEta).toBe(2);
+    expect(report.etaPerformance.onTime).toBe(1);
+    expect(report.etaPerformance.late).toBe(1);
+    expect(report.etaPerformance.onTimeRate).toBe(50);
+    expect(report.etaPerformance.averageDelayHours).toBeGreaterThan(72);
+    expect(report.etaPerformance.atRiskCount).toBe(1);
+    expect(report.etaPerformance.atRisk[0]?.trackingNumber).toBe('ETA-RISK');
+    // Aging buckets now carry a real average so the chart is not misleading.
+    expect(report.delayAging.every((bucket) => typeof bucket.averageHours === 'number')).toBe(true);
+  });
+});
+
 describe('CSV import (C4)', () => {
   it('maps columns, validates rows and reports every problem', async () => {
     const { organization, user } = await seedTenant(context, {

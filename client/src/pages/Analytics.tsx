@@ -7,6 +7,7 @@
 
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 
 import { CARRIER_CATALOGUE } from '@shipcheck/shared';
 
@@ -40,7 +41,26 @@ interface DeliveryReport {
     total: number;
     critical: number;
   }>;
-  delayAging: Array<{ bucket: string; label: string; count: number; averageHours: number }>;
+  etaPerformance: {
+    deliveredWithEta: number;
+    onTime: number;
+    late: number;
+    onTimeRate: number | null;
+    averageDelayHours: number;
+    atRiskCount: number;
+    atRisk: Array<{
+      shipmentId: string;
+      trackingNumber: string;
+      customerName: string | null;
+      carrierCode: string;
+      carrierName: string;
+      status: string;
+      estimatedDeliveryAt: string;
+      lastEventAt: string | null;
+      daysLate: number;
+    }>;
+  };
+  delayAging: Array<{ label: string; count: number; averageHours: number }>;
   warnings: string[];
 }
 
@@ -193,6 +213,75 @@ export function AnalyticsPage() {
                           <span className="ml-2 text-xs text-ink-subtle">too small to compare</span>
                         ) : null}
                       </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </Card>
+
+          <Card
+            title="Estimated delivery performance"
+            description="Only delivered shipments that had an estimated delivery date are scored. A delivery on the estimated day counts as on time, whatever the hour."
+          >
+            <div className="mb-4 grid gap-3 sm:grid-cols-3">
+              <MetricCard
+                label="On-time rate"
+                value={
+                  data.etaPerformance.onTimeRate === null
+                    ? 'No sample'
+                    : `${data.etaPerformance.onTimeRate}%`
+                }
+                hint={`${data.etaPerformance.onTime} on time of ${data.etaPerformance.deliveredWithEta} delivered with an estimate`}
+              />
+              <MetricCard
+                label="Late deliveries"
+                value={data.etaPerformance.late}
+                hint={
+                  data.etaPerformance.late > 0
+                    ? `Average ${data.etaPerformance.averageDelayHours}h past the estimate`
+                    : 'None past their estimate'
+                }
+              />
+              <MetricCard
+                label="Past estimate, still open"
+                value={data.etaPerformance.atRiskCount}
+                hint="Not delivered or returned, with an estimate in the past."
+              />
+            </div>
+            {data.etaPerformance.atRisk.length === 0 ? (
+              <EmptyState
+                title="Nothing is past its estimate"
+                description="Every open shipment in this range is either inside its estimated window or has no estimate."
+              />
+            ) : (
+              <table className="w-full text-left text-[13px]">
+                <caption className="sr-only">Open shipments past their estimated delivery date</caption>
+                <thead>
+                  <tr className="border-b border-line text-xs text-ink-muted uppercase">
+                    <th scope="col" className="py-2 font-semibold">Shipment</th>
+                    <th scope="col" className="py-2 font-semibold">Carrier</th>
+                    <th scope="col" className="py-2 font-semibold">Status</th>
+                    <th scope="col" className="py-2 text-right font-semibold">Days past estimate</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.etaPerformance.atRisk.map((row) => (
+                    <tr key={row.shipmentId} className="border-b border-line last:border-0">
+                      <td className="py-2">
+                        <Link
+                          to={`/${activeOrganizationId}/shipments/${row.shipmentId}`}
+                          className="tabular text-ink underline"
+                        >
+                          {row.trackingNumber}
+                        </Link>
+                        {row.customerName ? (
+                          <span className="ml-2 text-xs text-ink-subtle">{row.customerName}</span>
+                        ) : null}
+                      </td>
+                      <td className="py-2 text-ink">{row.carrierName}</td>
+                      <td className="py-2 text-ink">{row.status.replace(/_/g, ' ')}</td>
+                      <td className="tabular py-2 text-right">{row.daysLate}</td>
                     </tr>
                   ))}
                 </tbody>

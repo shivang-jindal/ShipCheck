@@ -120,3 +120,20 @@ export interface ShipmentExceptionView {
   ageHours: number;
   lastEventAt: string | null;
 }
+
+/** Triage counters for the exception queue header. */
+export interface ExceptionQueueSummary {
+  byStatus: Record<string, number>;
+  bySeverity: Record<string, number>;
+  totalOpen: number;
+  unassignedOpen: number;
+  oldestOpenHours: number;
+}
+
+/** Result of a bulk triage action: what changed and what was left alone. */
+export interface BulkExceptionResult {
+  action: 'acknowledge' | 'assign' | 'resolve' | 'dismiss';
+  requested: number;
+  updated: number;
+  skipped: Array<{ id: string; reason: string }>;
+}

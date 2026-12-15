@@ -671,7 +671,9 @@ Audited as `shipment.public_link_revoked`.
 | Method | Path | Permission |
 | --- | --- | --- |
 | `GET` | `/exceptions` | any member |
+| `GET` | `/exceptions/summary` | any member |
 | `POST` | `/exceptions` | `exception.resolve` |
+| `POST` | `/exceptions/bulk` | `exception.resolve` |
 | `GET` | `/exceptions/:exceptionId` | any member |
 | `POST` | `/exceptions/:exceptionId/assign` | `exception.resolve` |
 | `POST` | `/exceptions/:exceptionId/acknowledge` | `exception.resolve` |
@@ -683,15 +685,12 @@ Audited as `shipment.public_link_revoked`.
 | Query | Values | Default |
 | --- | --- | --- |
 | `page`, `pageSize` | | 1 / 25, cap 100 |
-| `status` | `all` \| `open` \| `acknowledged` \| `resolved` \| `dismissed` | **`open`** |
+| `status` | `all` \| `active` \| `open` \| `acknowledged` \| `resolved` \| `dismissed` | **`open`** |
 | `type` | `all` \| any `EXCEPTION_TYPES` value | `all` |
 | `severity` | `all` \| `low` \| `medium` \| `high` \| `critical` | `all` |
 | `shipmentId` | uuid | |
-| `assignedToMe` | boolean | |
-
-> `assignedToMe` compares against the **literal string `"true"`**, not the
-> caller's user id, so it matches nothing. No client sends it. Recorded in
-> [IMPLEMENTATION_STATUS.md §5](IMPLEMENTATION_STATUS.md).
+| `assignedToMe` | boolean | Only rows assigned to the signed-in user |
+| `unassigned` | boolean | Only rows with no assignee |
 
 Ordered by `severity ASC, opened_at DESC` — note that severity is stored as
 text, so this sorts alphabetically (`critical`, `high`, `low`, `medium`).
@@ -700,6 +699,19 @@ text, so this sorts alphabetically (`critical`, `high`, `low`, `medium`).
 typeLabel, severity, status, detail, assignedUserId, assignedUserName, openedAt,
 resolvedAt, resolutionReason, ageHours, lastEventAt }`. `ageHours` freezes at the
 resolution time for closed exceptions.
+
+### `GET /exceptions/summary`
+
+Counters for the triage header:
+
+```json
+{ "byStatus": { "open": 3, "acknowledged": 1, "resolved": 12 },
+  "bySeverity": { "high": 2, "critical": 2 },
+  "totalOpen": 4, "unassignedOpen": 1, "oldestOpenHours": 53 }
+```
+
+`bySeverity` counts only active exceptions (`open` + `acknowledged`);
+`oldestOpenHours` is 0 when nothing is open.
 
 ### `POST /exceptions`
 
@@ -714,27 +726,55 @@ resolution time for closed exceptions.
 "created": false }` when an active exception for the same `(shipment, type)` is
 updated instead. Audited as `exception.opened` on creation only.
 
+### `POST /exceptions/bulk`
+
+One triage action for up to 50 exceptions:
+
+| Field | Type | Rules |
+| --- | --- | --- |
+| `exceptionIds` | uuid[] | 1–50 unique ids |
+| `action` | `acknowledge` \| `assign` \| `resolve` \| `dismiss` | |
+| `assignedUserId` | uuid \| null | Required for `assign`; must be an active member |
+| `reason` | string | Required (3–500) for `resolve` and `dismiss` |
+
+```json
+{ "action": "resolve", "requested": 3, "updated": 2,
+  "skipped": [ { "id": "…", "reason": "Already resolved" } ] }
+```
+
+Each row is handled independently: an exception that is already closed, or was
+changed concurrently, is reported in `skipped` and is never reopened. The
+permission, audit entries (`exception.acknowledged` / `assigned` / `resolved` /
+`dismissed`, each with `metadata.bulk = true`) and validation are the same as
+the single-item routes.
+
 ### `GET /exceptions/:exceptionId`
 
 ```json
 {
-  "exception": { "…": "full row", "typeLabel": "Stalled shipment",
+  "exception": { "id": "…", "shipmentId": "…", "type": "stalled",
+                 "severity": "high", "status": "open",
+                 "assignedUserId": null, "assignedUserName": null,
+                 "trackingNumber": "SHP-1", "carrierCode": "manual",
+                 "carrierName": "Manual / unknown carrier",
+                 "customerName": null, "shipmentStatus": "in_transit",
+                 "lastEventAt": "…", "typeLabel": "Stalled shipment",
                  "openedAt": "…", "acknowledgedAt": null, "resolvedAt": null,
                  "lastNotifiedAt": null },
   "comments": [ { "id": "…", "comment": "…", "visibility": "internal",
-                  "createdAt": "…", "author": "…" } ],
-  "timeline": [ AuditEvent ]
+                  "createdAt": "…", "authorName": "…", "authorEmail": "…" } ],
+  "timeline": [ AuditEvent with actorEmail ]
 }
 ```
+
+The exception is joined with its shipment and assignee, so the triage screen
+never has to guess a tracking number or a carrier name.
 
 ### `POST /exceptions/:exceptionId/assign`
 
 Request `{ "assignedUserId": uuid | null }`. `null` clears the assignment.
-`404` when the target id is not a known user. Returns `{ exception }`.
-Audited as `exception.assigned`.
-
-> The assignee is **not** checked for membership of this organization. See
-> [PRODUCT_SPEC.md §4.6](PRODUCT_SPEC.md).
+`404` when the target id is not an active member of this organization. Returns
+`{ exception }`. Audited as `exception.assigned`.
 
 ### `POST /exceptions/:exceptionId/acknowledge`
 
@@ -1038,11 +1078,25 @@ default window is 1 January of `to`'s year through `to`), `carrierCode`
                                       "sampleSize": 1, "averageHours": 192 } ],
   "exceptionsByCarrier": [ { "carrierCode": "manual", "carrierName": "…",
                              "total": 1, "critical": 0 } ],
-  "delayAging": [ { "label": "Under 4 hours", "maxHours": 4, "count": 0 },
-                  { "label": "4-24 hours", "maxHours": 24, "count": 1 },
-                  { "label": "1-3 days", "maxHours": 72, "count": 0 },
-                  { "label": "More than 3 days", "maxHours": null, "count": 0 } ],
+  "etaPerformance": {
+    "deliveredWithEta": 2, "onTime": 1, "late": 1, "onTimeRate": 50,
+    "averageDelayHours": 81.2, "atRiskCount": 1,
+    "atRisk": [ { "shipmentId": "…", "trackingNumber": "ETA-RISK",
+                  "customerName": null, "carrierCode": "manual",
+                  "carrierName": "Manual / unknown carrier",
+                  "status": "in_transit", "estimatedDeliveryAt": "…",
+                  "lastEventAt": "…", "daysLate": 6 } ]
+  },
+  "delayAging": [ { "label": "Under 4 hours", "maxHours": 4, "count": 0,
+                    "averageHours": 0 },
+                  { "label": "4-24 hours", "maxHours": 24, "count": 1,
+                    "averageHours": 9 },
+                  { "label": "1-3 days", "maxHours": 72, "count": 0,
+                    "averageHours": 0 },
+                  { "label": "More than 3 days", "maxHours": null, "count": 0,
+                    "averageHours": 0 } ],
   "warnings": [ "Average transit time is based on 1 delivered shipment(s)…",
+                "On-time rate only counts delivered shipments that had an estimated delivery date.…",
                 "Carrier performance is not ranked.…",
                 "Manual entries are included and labelled as manual;…" ]
 }
@@ -1050,9 +1104,15 @@ default window is 1 January of `to`'s year through `to`), `carrierCode`
 
 `averageTransitHoursByCarrier` includes only shipments with **both** `shipped_at`
 and `delivered_at`, and each row carries its own `sampleSize`. `maxHours` is
-`Infinity` on the last delay bucket and serialises to `null`; `averageHours` is
-**not** returned per bucket even though the Analytics screen reads it. See
-[IMPLEMENTATION_STATUS.md §5](IMPLEMENTATION_STATUS.md).
+`Infinity` on the last delay bucket and serialises to `null`.
+
+`etaPerformance` compares `delivered_at` with `estimated_delivery_at` by
+calendar day (UTC): a delivery on the estimated day is on time whatever the
+hour. `onTimeRate` is `null` — never `0%` — when no delivered shipment has an
+estimate. `atRisk` lists open, non-archived shipments whose estimate is in the
+past, oldest first, capped at 10; `atRiskCount` is the full count. Both are
+restricted to the selected date window and carrier, like every other figure.
+`averageDelayHours` averages only late deliveries.
 
 ---
 

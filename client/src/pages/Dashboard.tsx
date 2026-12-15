@@ -93,6 +93,20 @@ export function DashboardPage() {
           <TableSkeleton rows={4} columns={4} />
         ) : (
           <>
+            <div className="dashboard-hero flex flex-wrap items-end justify-between gap-5 rounded-sm border border-brand-400/30 p-5 sm:p-7">
+              <div>
+                <p className="dashboard-kicker">Control tower / shipment pulse</p>
+                <h2 className="mt-2 text-2xl text-white">Keep every delivery moving.</h2>
+                <p className="mt-2 max-w-xl text-sm text-white/70">
+                  {data.openExceptions > 0
+                    ? `${data.openExceptions} exception${data.openExceptions === 1 ? '' : 's'} need a decision.`
+                    : 'No open exceptions are waiting for an owner.'}
+                </p>
+              </div>
+              <Link to={`/${activeOrganizationId}/shipments`} className="rounded-sm bg-brand-500 px-4 py-2 text-sm font-bold text-ink no-underline transition hover:bg-brand-400">
+                Open shipment board →
+              </Link>
+            </div>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <MetricCard
                 label="Shipments tracked"

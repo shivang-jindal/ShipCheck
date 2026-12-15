@@ -7,7 +7,7 @@ import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Paginated } from '@shipcheck/shared';
 
 import type { AppDatabase } from '../db/client.js';
-import { auditEvents } from '../db/schema.js';
+import { auditEvents, users } from '../db/schema.js';
 import { redactObject } from '../logger.js';
 
 export interface AuditInput {
@@ -71,8 +71,18 @@ export class AuditService {
 
   async forEntity(entityType: string, entityId: string, limit = 60) {
     return this.db
-      .select()
+      .select({
+        id: auditEvents.id,
+        action: auditEvents.action,
+        entityType: auditEvents.entityType,
+        entityId: auditEvents.entityId,
+        metadata: auditEvents.metadata,
+        createdAt: auditEvents.createdAt,
+        actorUserId: auditEvents.actorUserId,
+        actorEmail: users.email,
+      })
       .from(auditEvents)
+      .leftJoin(users, eq(users.id, auditEvents.actorUserId))
       .where(and(eq(auditEvents.entityType, entityType), eq(auditEvents.entityId, entityId)))
       .orderBy(desc(auditEvents.createdAt))
       .limit(limit);

@@ -417,10 +417,9 @@ authority. Switching organization also requires membership —
 `POST /auth/organizations/:organizationId/switch` re-checks before moving the
 session pointer.
 
-**One documented exception.** `ExceptionService.assign` validates that the
-assignee exists in `users` but does not verify membership of the organization.
-No tenant data leaks, but the reference crosses a boundary. Recorded in
-[PRODUCT_SPEC.md §4.6](PRODUCT_SPEC.md).
+Exception assignment is scoped too: `ExceptionService.assign` and
+`bulkAction` require the assignee to be an active member of the same
+organization, and the triage UI only lists active members.
 
 ---
 

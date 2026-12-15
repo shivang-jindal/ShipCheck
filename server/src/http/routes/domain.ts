@@ -4,6 +4,8 @@ import { z } from 'zod';
 import type { ExceptionSeverity, ExceptionType } from '@shipcheck/shared';
 import {
   archiveShipmentSchema,
+  assignExceptionSchema,
+  bulkExceptionActionSchema,
   carrierIntegrationSchema,
   createExceptionSchema,
   createShipmentSchema,
@@ -228,9 +230,39 @@ export function exceptionRouter(services: Services): Router {
         type: string;
         severity: string;
         shipmentId?: string;
-        assignedToMe?: string;
+        assignedToMe?: boolean;
+        unassigned?: boolean;
       };
-      res.json(await services.exceptions.list(req.organization!.id, query));
+      res.json(
+        await services.exceptions.list(req.organization!.id, {
+          ...query,
+          currentUserId: req.principal!.user.id,
+        }),
+      );
+    }),
+  );
+
+  router.get(
+    '/summary',
+    asyncHandler(async (req, res) => {
+      res.json(await services.exceptions.summary(req.organization!.id));
+    }),
+  );
+
+  router.post(
+    '/bulk',
+    requirePermission('exception.resolve'),
+    validate({ body: bulkExceptionActionSchema }),
+    asyncHandler(async (req, res) => {
+      const body = req.body as {
+        exceptionIds: string[];
+        action: 'acknowledge' | 'assign' | 'resolve' | 'dismiss';
+        assignedUserId?: string | null;
+        reason?: string;
+      };
+      res.json(
+        await services.exceptions.bulkAction(req.organization!.id, req.principal!.user.id, body),
+      );
     }),
   );
 
@@ -264,7 +296,7 @@ export function exceptionRouter(services: Services): Router {
   router.post(
     '/:exceptionId/assign',
     requirePermission('exception.resolve'),
-    validate({ params: exceptionParams, body: z.object({ assignedUserId: z.string().uuid().nullable() }) }),
+    validate({ params: exceptionParams, body: assignExceptionSchema }),
     asyncHandler(async (req, res) => {
       const exception = await services.exceptions.assign(
         req.organization!.id,
