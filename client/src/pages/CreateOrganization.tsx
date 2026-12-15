@@ -4,9 +4,10 @@ import { useMutation } from '@tanstack/react-query';
 
 import { createOrganizationSchema } from '@shipcheck/shared';
 
-import { Button, Card, Field, Input, Select } from '../components/ui';
+import { Alert, Button, Field, Input, Select } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { useSession } from '../lib/session';
+import { AuthLayout } from './AuthLayout';
 
 const TIMEZONES = [
   'UTC',
@@ -73,112 +74,99 @@ export function CreateOrganizationPage() {
     : [form.timezone, ...TIMEZONES];
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-surface-sunken px-4 py-10">
-      <Card className="w-full max-w-lg">
-        <div className="px-5 py-5">
-          <h1 className="text-lg">Set up your business workspace</h1>
-          <p className="mt-1 text-[13px] text-ink-muted">
-            Country and timezone are used for stalled-shipment detection, exception
-            ageing and daily reports. You can change them later in Settings.
-          </p>
+    <AuthLayout
+      width="lg"
+      title="Set up your business workspace"
+      description="Country and timezone are used for stalled-shipment detection, exception ageing and daily reports. You can change them later in Settings."
+    >
+      <form
+        className="space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          setErrors({});
+          mutation.mutate();
+        }}
+        noValidate
+      >
+        {mutation.error instanceof ApiError ? (
+          <Alert tone="danger">{mutation.error.message}</Alert>
+        ) : null}
 
-          <form
-            className="mt-5 space-y-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              setErrors({});
-              mutation.mutate();
-            }}
-            noValidate
-          >
-            <p
-              role="alert"
-              className={
-                mutation.error instanceof ApiError
-                  ? 'rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-[color:var(--color-danger)]'
-                  : 'hidden'
-              }
-            >
-              {mutation.error instanceof ApiError ? mutation.error.message : ''}
-            </p>
-
-            <Field label="Business name" required error={errors.name?.[0]}>
-              {({ id, describedBy, invalid }) => (
-                <Input
-                  id={id}
-                  aria-describedby={describedBy}
-                  invalid={invalid}
-                  value={form.name}
-                  onChange={(event) => setForm({ ...form, name: event.target.value })}
-                  placeholder="Studio North"
-                  required
-                />
-              )}
-            </Field>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Country" required error={errors.countryCode?.[0]} hint="Two-letter ISO code.">
-                {({ id, describedBy, invalid }) => (
-                  <Input
-                    id={id}
-                    aria-describedby={describedBy}
-                    invalid={invalid}
-                    maxLength={2}
-                    value={form.countryCode}
-                    onChange={(event) =>
-                      setForm({ ...form, countryCode: event.target.value.toUpperCase() })
-                    }
-                    required
-                  />
-                )}
-              </Field>
-
-              <Field label="Base currency" required error={errors.baseCurrency?.[0]} hint="Used for display only. ShipCheck does not handle money.">
-                {({ id, describedBy, invalid }) => (
-                  <Input
-                    id={id}
-                    aria-describedby={describedBy}
-                    invalid={invalid}
-                    maxLength={3}
-                    value={form.baseCurrency}
-                    onChange={(event) =>
-                      setForm({ ...form, baseCurrency: event.target.value.toUpperCase() })
-                    }
-                    required
-                  />
-                )}
-              </Field>
-            </div>
-
-            <Field
-              label="Timezone"
+        <Field label="Business name" required error={errors.name?.[0]}>
+          {({ id, describedBy, invalid }) => (
+            <Input
+              id={id}
+              aria-describedby={describedBy}
+              invalid={invalid}
+              value={form.name}
+              onChange={(event) => setForm({ ...form, name: event.target.value })}
+              placeholder="Studio North"
               required
-              error={errors.timezone?.[0]}
-              hint="Stalled-shipment detection and exception ageing follow this timezone."
-            >
-              {({ id, describedBy, invalid }) => (
-                <Select
-                  id={id}
-                  aria-describedby={describedBy}
-                  invalid={invalid}
-                  value={form.timezone}
-                  onChange={(event) => setForm({ ...form, timezone: event.target.value })}
-                >
-                  {timezoneOptions.map((zone) => (
-                    <option key={zone} value={zone}>
-                      {zone}
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </Field>
+            />
+          )}
+        </Field>
 
-            <Button type="submit" variant="primary" loading={mutation.isPending} className="w-full">
-              Create workspace
-            </Button>
-          </form>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Country" required error={errors.countryCode?.[0]} hint="Two-letter ISO code.">
+            {({ id, describedBy, invalid }) => (
+              <Input
+                id={id}
+                aria-describedby={describedBy}
+                invalid={invalid}
+                maxLength={2}
+                value={form.countryCode}
+                onChange={(event) =>
+                  setForm({ ...form, countryCode: event.target.value.toUpperCase() })
+                }
+                required
+              />
+            )}
+          </Field>
+
+          <Field label="Base currency" required error={errors.baseCurrency?.[0]} hint="Used for display only. ShipCheck does not handle money.">
+            {({ id, describedBy, invalid }) => (
+              <Input
+                id={id}
+                aria-describedby={describedBy}
+                invalid={invalid}
+                maxLength={3}
+                value={form.baseCurrency}
+                onChange={(event) =>
+                  setForm({ ...form, baseCurrency: event.target.value.toUpperCase() })
+                }
+                required
+              />
+            )}
+          </Field>
         </div>
-      </Card>
-    </div>
+
+        <Field
+          label="Timezone"
+          required
+          error={errors.timezone?.[0]}
+          hint="Stalled-shipment detection and exception ageing follow this timezone."
+        >
+          {({ id, describedBy, invalid }) => (
+            <Select
+              id={id}
+              aria-describedby={describedBy}
+              invalid={invalid}
+              value={form.timezone}
+              onChange={(event) => setForm({ ...form, timezone: event.target.value })}
+            >
+              {timezoneOptions.map((zone) => (
+                <option key={zone} value={zone}>
+                  {zone}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+
+        <Button type="submit" variant="primary" loading={mutation.isPending} className="w-full">
+          Create workspace
+        </Button>
+      </form>
+    </AuthLayout>
   );
 }

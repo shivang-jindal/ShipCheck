@@ -1,7 +1,7 @@
 /** Modal / ConfirmDialog with focus management (WCAG 2.2 AA). */
 
 import type { ReactNode } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import { Button } from './ui';
 
@@ -27,6 +27,7 @@ export function Modal({
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
+  const bodyId = useId();
 
   useEffect(() => {
     if (!open) return;
@@ -71,20 +72,26 @@ export function Modal({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 p-0 sm:items-center sm:p-4">
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-scrim p-0 sm:items-center sm:p-4"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
       <div
         ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        aria-describedby={children ? bodyId : undefined}
         tabIndex={-1}
         className={`card w-full ${size === 'lg' ? 'sm:max-w-2xl' : 'sm:max-w-md'} max-h-[90vh] overflow-y-auto rounded-b-none sm:rounded-b-[var(--radius-card)]`}
       >
         <header className="border-b border-line px-4 py-3">
           <h2>{title}</h2>
-          {description ? <div className="mt-1 text-[13px] text-ink-muted">{description}</div> : null}
+          {description ? <div className="mt-1 text-meta text-ink-muted">{description}</div> : null}
         </header>
-        {children ? <div className="px-4 py-4">{children}</div> : null}
+        {children ? <div id={bodyId} className="px-4 py-4">{children}</div> : null}
         {footer ? (
           <footer className="flex flex-wrap justify-end gap-2 border-t border-line px-4 py-3">{footer}</footer>
         ) : null}
@@ -120,6 +127,11 @@ export function ConfirmDialog({
   const [busy, setBusy] = useState(false);
   const locked = requirePhrase ? value !== requirePhrase : false;
 
+  // Never carry a half-typed confirmation into the next dialog.
+  useEffect(() => {
+    if (!open) setValue('');
+  }, [open]);
+
   return (
     <Modal
       open={open}
@@ -144,12 +156,12 @@ export function ConfirmDialog({
         </>
       }
     >
-      <div className="space-y-3 text-[13px] text-ink-muted">{summary}</div>
+      <div className="space-y-3 text-meta text-ink-muted">{summary}</div>
       {requirePhrase ? (
-        <label className="mt-3 block text-[13px] font-medium text-ink">
+        <label className="mt-3 block text-meta font-medium text-ink">
           Type <code className="rounded bg-surface-sunken px-1">{requirePhrase}</code> to confirm
           <input
-            className="mt-1.5 w-full rounded-lg border border-line-strong bg-white px-3 py-2 text-sm"
+            className="mt-1.5 w-full rounded-lg border border-line-strong bg-surface-raised px-3 py-2 text-sm text-ink"
             value={value}
             onChange={(event) => setValue(event.target.value)}
             autoComplete="off"

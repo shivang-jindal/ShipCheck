@@ -20,7 +20,8 @@ import {
 import { api, ApiError } from '../lib/api';
 import { useToast } from '../components/Toast';
 import { usePermission, useSession } from '../lib/session';
-import { Button, Card, EmptyState, Input, PageHeader, Select } from '../components/ui';
+import { Button, Card, EmptyState, Field, Input, PageHeader, Select, checkboxClass } from '../components/ui';
+import { ConfirmDialog } from '../components/Modal';
 import {
   Column,
   DataTable,
@@ -64,6 +65,8 @@ export function ExceptionsPage() {
   const [bulkAction, setBulkAction] = useState<BulkAction>('acknowledge');
   const [bulkAssignee, setBulkAssignee] = useState('');
   const [bulkReason, setBulkReason] = useState('');
+  const [bulkReasonError, setBulkReasonError] = useState<string | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   // A selection must never outlive the filters that produced it: acting on
   // rows the operator can no longer see would be a surprise.
@@ -112,32 +115,19 @@ export function ExceptionsPage() {
   });
 
   const bulk = useMutation({
-    mutationFn: () => {
-      if ((bulkAction === 'resolve' || bulkAction === 'dismiss') && bulkReason.trim().length < 3) {
-        throw new ApiError(
-          400,
-          {
-            error: {
-              code: 'VALIDATION_ERROR',
-              message: 'Give a reason of at least 3 characters.',
-              requestId: '',
-            },
-          },
-          'Give a reason of at least 3 characters.',
-        );
-      }
-      return api.post<BulkExceptionResult>(`/${activeOrganizationId}/exceptions/bulk`, {
+    mutationFn: () =>
+      api.post<BulkExceptionResult>(`/${activeOrganizationId}/exceptions/bulk`, {
         exceptionIds: [...selected],
         action: bulkAction,
         ...(bulkAction === 'assign' ? { assignedUserId: bulkAssignee || null } : {}),
         ...(bulkAction === 'resolve' || bulkAction === 'dismiss'
           ? { reason: bulkReason.trim() }
           : {}),
-      });
-    },
+      }),
     onSuccess: (result) => {
       setSelected(new Set());
       setBulkReason('');
+      setBulkReasonError(null);
       toast.success(
         `${result.updated} exception${result.updated === 1 ? '' : 's'} updated${
           result.skipped.length > 0 ? `, ${result.skipped.length} skipped` : ''
@@ -171,22 +161,45 @@ export function ExceptionsPage() {
     });
   };
 
+  const requestBulk = () => {
+    if ((bulkAction === 'resolve' || bulkAction === 'dismiss') && bulkReason.trim().length < 3) {
+      setBulkReasonError('Give a reason of at least 3 characters.');
+      return;
+    }
+    setBulkReasonError(null);
+    setConfirmOpen(true);
+  };
+
+  const bulkSummary =
+    bulkAction === 'assign'
+      ? `${selected.size} exception${selected.size === 1 ? '' : 's'} will be assigned to ${
+          members.data?.members.find((member) => member.userId === bulkAssignee)?.displayName ?? 'nobody (unassigned)'
+        }.`
+      : bulkAction === 'acknowledge'
+        ? `${selected.size} exception${selected.size === 1 ? '' : 's'} will be marked acknowledged.`
+        : bulkAction === 'resolve'
+          ? `${selected.size} exception${selected.size === 1 ? '' : 's'} will be resolved. The reason is kept permanently.`
+          : `${selected.size} exception${selected.size === 1 ? '' : 's'} will be dismissed. The reason is kept permanently.`;
+
   const columns: Column<ShipmentExceptionView>[] = [
     {
       key: 'select',
       header: (
         <input
           type="checkbox"
-          className="h-4 w-4 rounded border-line-strong"
+          className={checkboxClass}
           aria-label="Select every exception on this page"
           checked={allOnPageSelected}
+          ref={(element) => {
+            if (element) element.indeterminate = selected.size > 0 && !allOnPageSelected;
+          }}
           onChange={toggleAllOnPage}
         />
       ),
       render: (row) => (
         <input
           type="checkbox"
-          className="h-4 w-4 rounded border-line-strong"
+          className={checkboxClass}
           aria-label={`Select exception for ${row.trackingNumber}`}
           checked={selected.has(row.id)}
           onChange={() => toggleRow(row.id)}
@@ -238,7 +251,7 @@ export function ExceptionsPage() {
       render: (row) => (
         <Link
           to={`/${activeOrganizationId}/exceptions/${row.id}`}
-          className="text-[13px] text-brand-700 underline"
+          className="text-meta text-brand-700 underline"
         >
           Triage
         </Link>
@@ -259,8 +272,8 @@ export function ExceptionsPage() {
       aria-pressed={active}
       className={
         active
-          ? 'rounded-full border border-brand-400 bg-brand-50 px-3 py-1 text-[13px] font-medium text-brand-700'
-          : 'rounded-full border border-line-strong bg-white px-3 py-1 text-[13px] text-ink-muted hover:bg-surface-sunken hover:text-ink'
+          ? 'rounded-full border border-brand-400 bg-brand-50 px-3 py-1 text-meta font-medium text-brand-700'
+          : 'rounded-full border border-line-strong bg-surface-raised px-3 py-1 text-meta text-ink-muted hover:bg-surface-sunken hover:text-ink'
       }
     >
       {label} <span className="tabular font-semibold text-ink">{value}</span>
@@ -275,7 +288,7 @@ export function ExceptionsPage() {
       />
 
       {summary.data ? (
-        <div className="mb-4 flex flex-wrap items-center gap-2" aria-label="Exception queue summary">
+        <div className="mb-4 flex flex-wrap items-center gap-2" role="group" aria-label="Exception queue summary">
           {summaryChip('Open', String(summary.data.byStatus.open ?? 0), status === 'open', () => {
             setStatus('open');
             setSeverity('all');
@@ -315,7 +328,7 @@ export function ExceptionsPage() {
               setPage(1);
             },
           )}
-          <span className="text-[13px] text-ink-muted">
+          <span className="text-meta text-ink-muted">
             Oldest open exception: <span className="tabular">{summary.data.oldestOpenHours}h</span>
           </span>
         </div>
@@ -384,10 +397,10 @@ export function ExceptionsPage() {
               ))}
             </Select>
           </div>
-          <label className="flex h-10 items-center gap-2 text-[13px] text-ink">
+          <label className="flex h-10 items-center gap-2 text-meta text-ink">
             <input
               type="checkbox"
-              className="h-4 w-4 rounded border-line-strong"
+              className={checkboxClass}
               checked={assignedToMe}
               onChange={(event) => {
                 setAssignedToMe(event.target.checked);
@@ -401,7 +414,7 @@ export function ExceptionsPage() {
 
         {selected.size > 0 ? (
           <div className="flex flex-wrap items-end gap-3 border-b border-line bg-surface-sunken p-3">
-            <p className="pb-2 text-[13px] font-medium text-ink" aria-live="polite">
+            <p className="pb-2 text-meta font-medium text-ink" aria-live="polite">
               {selected.size} selected
             </p>
             <div>
@@ -411,7 +424,10 @@ export function ExceptionsPage() {
               <Select
                 id="bulk-action"
                 value={bulkAction}
-                onChange={(event) => setBulkAction(event.target.value as BulkAction)}
+                onChange={(event) => {
+                  setBulkAction(event.target.value as BulkAction);
+                  setBulkReasonError(null);
+                }}
               >
                 {(Object.keys(BULK_ACTION_LABELS) as BulkAction[]).map((action) => (
                   <option key={action} value={action}>
@@ -428,6 +444,7 @@ export function ExceptionsPage() {
                 <Select
                   id="bulk-assignee"
                   value={bulkAssignee}
+                  disabled={members.isLoading}
                   onChange={(event) => setBulkAssignee(event.target.value)}
                 >
                   <option value="">Unassigned</option>
@@ -442,27 +459,36 @@ export function ExceptionsPage() {
               </div>
             ) : null}
             {bulkAction === 'resolve' || bulkAction === 'dismiss' ? (
-              <div className="min-w-64 flex-1">
-                <label htmlFor="bulk-reason" className="mb-1 block text-xs font-medium text-ink-muted">
-                  Reason (kept in the audit trail)
-                </label>
-                <Input
-                  id="bulk-reason"
-                  value={bulkReason}
-                  onChange={(event) => setBulkReason(event.target.value)}
-                  placeholder="What was done, and why"
-                />
-              </div>
+              <Field
+                label="Reason (kept in the audit trail)"
+                error={bulkReasonError ?? undefined}
+                className="min-w-64 flex-1"
+              >
+                {({ id, describedBy, invalid }) => (
+                  <Input
+                    id={id}
+                    aria-describedby={describedBy}
+                    invalid={invalid}
+                    value={bulkReason}
+                    onChange={(event) => {
+                      setBulkReason(event.target.value);
+                      if (bulkReasonError) setBulkReasonError(null);
+                    }}
+                    placeholder="What was done, and why"
+                  />
+                )}
+              </Field>
             ) : null}
-            <Button
-              variant="primary"
-              loading={bulk.isPending}
-              disabled={!canResolve}
-              onClick={() => bulk.mutate()}
-            >
+            <Button variant="primary" loading={bulk.isPending} disabled={!canResolve} onClick={requestBulk}>
               {canResolve ? `Apply to ${selected.size}` : 'Your role cannot triage'}
             </Button>
-            <Button variant="ghost" onClick={() => setSelected(new Set())}>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setSelected(new Set());
+                setBulkReasonError(null);
+              }}
+            >
               Clear
             </Button>
           </div>
@@ -493,6 +519,32 @@ export function ExceptionsPage() {
           />
         ) : null}
       </Card>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        title={`${BULK_ACTION_LABELS[bulkAction]} selected exceptions?`}
+        summary={
+          <>
+            <p>{bulkSummary}</p>
+            {bulkAction === 'resolve' || bulkAction === 'dismiss' ? (
+              <p>
+                Reason: <strong className="text-ink">{bulkReason.trim()}</strong>
+              </p>
+            ) : null}
+          </>
+        }
+        confirmLabel={BULK_ACTION_LABELS[bulkAction]}
+        tone={bulkAction === 'resolve' || bulkAction === 'dismiss' ? 'danger' : 'primary'}
+        onConfirm={async () => {
+          try {
+            await bulk.mutateAsync();
+          } catch {
+            // Failures are surfaced by a toast.
+          }
+          setConfirmOpen(false);
+        }}
+      />
     </>
   );
 }

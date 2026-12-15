@@ -83,27 +83,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const base = `/${activeOrganizationId}`;
 
-  const navigation = (
-    <nav aria-label="Main" className="flex flex-1 flex-col gap-0.5 p-2">
-      {NAV.map((item) => (
-        <NavLink
-          key={item.to}
-          to={`${base}${item.to}`}
-          end={false}
-          className={({ isActive }) =>
-            classNames(
-              'flex items-center gap-3 rounded-sm border-l-2 border-transparent px-3 py-2.5 text-[13px] font-semibold no-underline transition-colors',
-              isActive ? 'border-brand-500 bg-brand-50 text-brand-800' : 'text-ink-muted hover:bg-white hover:text-ink',
-            )
-          }
-        >
-          {item.icon}
-          {item.label}
-        </NavLink>
-      ))}
-    </nav>
-  );
-
   return (
     <div className="flex min-h-screen bg-surface-sunken">
       <a href="#main" className="skip-link">
@@ -111,17 +90,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </a>
 
       {/* Desktop sidebar */}
-      <aside className="hidden w-64 shrink-0 flex-col border-r-4 border-brand-500 bg-ink lg:flex">
+      <aside className="hidden w-64 shrink-0 flex-col border-r border-sidebar-line bg-sidebar lg:flex">
         <Brand organizationName={activeOrganization?.organizationName ?? 'ShipCheck'} />
-        {navigation}
-        <footer className="border-t border-line-strong p-4 text-xs text-white/60">
+        <Navigation base={base} tone="rail" />
+        <footer className="border-t border-sidebar-line p-4 text-xs text-sidebar-muted">
           ShipCheck records the tracking events it actually receives. It does not
           contact carriers unless an adapter is connected.
         </footer>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-line bg-surface-raised/95 px-5 py-3 backdrop-blur">
+        <header className="sticky top-0 z-30 flex items-center gap-2 border-b border-line bg-surface-raised px-4 py-3 sm:gap-3 sm:px-5">
           <Button
             variant="ghost"
             size="sm"
@@ -142,7 +121,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             onSwitch={(id) => void switchOrganization(id)}
           />
 
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-1 sm:gap-2">
             <ThemeToggle />
             <ProfileMenu
               name={user?.displayName ?? ''}
@@ -155,7 +134,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {mobileNavOpen ? (
           <div id="mobile-nav" className="border-b border-line bg-surface-raised lg:hidden">
-            {navigation}
+            <Navigation base={base} tone="sheet" />
           </div>
         ) : null}
 
@@ -167,15 +146,44 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 }
 
+function Navigation({ base, tone }: { base: string; tone: 'rail' | 'sheet' }) {
+  return (
+    <nav aria-label="Main" className="flex flex-1 flex-col gap-0.5 p-2">
+      {NAV.map((item) => (
+        <NavLink
+          key={item.to}
+          to={`${base}${item.to}`}
+          end={false}
+          className={({ isActive }) =>
+            classNames(
+              'flex items-center gap-3 rounded-md border-l-2 px-3 py-2.5 text-meta font-semibold no-underline transition-colors',
+              tone === 'rail'
+                ? isActive
+                  ? 'border-brand-500 bg-sidebar-raised text-sidebar-ink'
+                  : 'border-transparent text-sidebar-muted hover:bg-sidebar-raised/60 hover:text-sidebar-ink'
+                : isActive
+                  ? 'border-brand-500 bg-brand-50 text-brand-800'
+                  : 'border-transparent text-ink-muted hover:bg-surface-sunken hover:text-ink',
+            )
+          }
+        >
+          {item.icon}
+          {item.label}
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
+
 function Brand({ organizationName }: { organizationName: string }) {
   return (
     <div className="flex items-center gap-2 px-4 py-4">
-      <span className="flex h-9 w-9 items-center justify-center rounded-sm bg-brand-500 text-ink">
+      <span className="flex h-9 w-9 items-center justify-center rounded-md bg-brand-500 text-brand-contrast">
         <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" aria-hidden="true"><path d="M4 7h10l4 4v6H4zM14 7v4h4M7 17h.01M15 17h.01" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
       </span>
       <span className="min-w-0">
-        <span className="block truncate text-sm font-bold text-white">SHIPCHECK / OPS</span>
-        <span className="block truncate text-xs text-white/55">{organizationName}</span>
+        <span className="block truncate text-sm font-bold text-sidebar-ink">SHIPCHECK / OPS</span>
+        <span className="block truncate text-xs text-sidebar-muted">{organizationName}</span>
       </span>
     </div>
   );
@@ -216,12 +224,12 @@ function OrganizationSwitcher({
     <div ref={containerRef} className="relative">
       <button
         type="button"
-        className="flex items-center gap-2 rounded-lg border border-line-strong bg-white px-3 py-1.5 text-[13px] font-medium text-ink hover:bg-surface-sunken"
+        className="flex items-center gap-2 rounded-lg border border-line-strong bg-surface-raised px-3 py-1.5 text-meta font-medium text-ink hover:bg-surface-sunken"
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
-        <span className="max-w-[10rem] truncate">{active?.organizationName ?? 'Select organization'}</span>
+        <span className="max-w-[8rem] truncate sm:max-w-[10rem]">{active?.organizationName ?? 'Select organization'}</span>
         <svg className="h-3 w-3 text-ink-subtle" viewBox="0 0 20 20" fill="none" aria-hidden="true">
           <path d="m5 8 5 5 5-5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
@@ -235,7 +243,7 @@ function OrganizationSwitcher({
                 role="option"
                 aria-selected={membership.organizationId === activeId}
                 className={classNames(
-                  'flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-[13px]',
+                  'flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-meta',
                   membership.organizationId === activeId
                     ? 'bg-brand-50 text-brand-700'
                     : 'text-ink hover:bg-surface-sunken',
@@ -293,9 +301,9 @@ function ProfileMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] text-ink hover:bg-surface-sunken"
+        className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-meta text-ink hover:bg-surface-sunken"
       >
-        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand-100 text-[11px] font-semibold text-brand-700">
+        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand-100 text-2xs font-semibold text-brand-700">
           {(name || email || '?').slice(0, 1).toUpperCase()}
         </span>
         <span className="hidden max-w-[10rem] truncate sm:block">{name || email}</span>
@@ -303,18 +311,18 @@ function ProfileMenu({
       {open ? (
         <div role="menu" className="card absolute right-0 top-full z-40 mt-1 w-56 p-1 shadow-[var(--shadow-pop)]">
           <div className="px-3 py-2">
-            <p className="truncate text-[13px] font-medium text-ink">{name}</p>
+            <p className="truncate text-meta font-medium text-ink">{name}</p>
             <p className="truncate text-xs text-ink-subtle">{email}</p>
           </div>
           <div className="my-1 h-px bg-line" />
-          <Link role="menuitem" to={settingsHref} className="block rounded-md px-3 py-2 text-[13px] text-ink no-underline hover:bg-surface-sunken">
+          <Link role="menuitem" to={settingsHref} className="block rounded-md px-3 py-2 text-meta text-ink no-underline hover:bg-surface-sunken">
             Profile settings
           </Link>
           <button
             role="menuitem"
             type="button"
             onClick={onSignOut}
-            className="block w-full rounded-md px-3 py-2 text-left text-[13px] text-ink hover:bg-surface-sunken"
+            className="block w-full rounded-md px-3 py-2 text-left text-meta text-ink hover:bg-surface-sunken"
           >
             Sign out
           </button>

@@ -6,7 +6,7 @@
 import type { ReactNode } from 'react';
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 
-import { CheckIcon, WarningIcon } from './ui';
+import { CheckIcon, InfoIcon, WarningIcon } from './ui';
 
 type ToastTone = 'success' | 'error' | 'info';
 
@@ -28,13 +28,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const nextId = useRef(1);
 
-  const push = useCallback((tone: ToastTone, message: ReactNode) => {
-    const id = nextId.current++;
-    setToasts((current) => [...current, { id, tone, message }]);
-    window.setTimeout(() => {
-      setToasts((current) => current.filter((toast) => toast.id !== id));
-    }, 6000);
+  const dismiss = useCallback((id: number) => {
+    setToasts((current) => current.filter((toast) => toast.id !== id));
   }, []);
+
+  const push = useCallback(
+    (tone: ToastTone, message: ReactNode) => {
+      const id = nextId.current++;
+      setToasts((current) => [...current, { id, tone, message }]);
+      window.setTimeout(() => dismiss(id), 6000);
+    },
+    [dismiss],
+  );
 
   const api = useMemo<ToastApi>(
     () => ({
@@ -57,18 +62,35 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <div
             key={toast.id}
             role={toast.tone === 'error' ? 'alert' : 'status'}
-            className="pointer-events-auto flex w-full max-w-sm items-start gap-2 rounded-lg border border-line bg-white px-3 py-2 text-[13px] shadow-[var(--shadow-pop)]"
+            className={
+              'pointer-events-auto flex w-full max-w-sm items-start gap-2 rounded-lg border border-line bg-surface-raised px-3 py-2 text-meta shadow-[var(--shadow-pop)] ' +
+              (toast.tone === 'success'
+                ? 'border-l-4 border-l-success'
+                : toast.tone === 'error'
+                  ? 'border-l-4 border-l-danger'
+                  : 'border-l-4 border-l-info')
+            }
           >
             <span className="mt-0.5">
               {toast.tone === 'success' ? (
-                <CheckIcon className="h-4 w-4 text-[color:var(--color-success)]" />
+                <CheckIcon className="h-4 w-4 text-success" />
               ) : toast.tone === 'error' ? (
-                <WarningIcon className="h-4 w-4 text-[color:var(--color-danger)]" />
+                <WarningIcon className="h-4 w-4 text-danger" />
               ) : (
-                <InfoIcon className="h-4 w-4 text-[color:var(--color-info)]" />
+                <InfoIcon className="h-4 w-4 text-info" />
               )}
             </span>
             <span className="flex-1 text-ink">{toast.message}</span>
+            <button
+              type="button"
+              className="rounded p-0.5 text-ink-subtle hover:text-ink"
+              aria-label="Dismiss notification"
+              onClick={() => dismiss(toast.id)}
+            >
+              <svg className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="m5 5 10 10M15 5 5 15" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+              </svg>
+            </button>
           </div>
         ))}
       </div>
@@ -80,13 +102,4 @@ export function useToast(): ToastApi {
   const context = useContext(ToastContext);
   if (!context) throw new Error('useToast must be used inside <ToastProvider>');
   return context;
-}
-
-function InfoIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 20 20" fill="none" aria-hidden="true">
-      <circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M10 9v4M10 6.5h.01" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-    </svg>
-  );
 }

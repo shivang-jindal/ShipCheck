@@ -15,7 +15,7 @@ import {
 import { api, apiDownload, ApiError } from '../lib/api';
 import { formatDateTime, relativeTime } from '../lib/format';
 import { usePermission, useSession } from '../lib/session';
-import { Button, Card, EmptyState, ErrorState, Input, PageHeader, Select, buttonClass } from '../components/ui';
+import { Alert, Button, Card, EmptyState, Input, PageHeader, Select, buttonClass } from '../components/ui';
 import { Column, DataTable, Pagination, ShipmentStatusBadge } from '../components/patterns';
 
 export function ShipmentsPage() {
@@ -26,7 +26,9 @@ export function ShipmentsPage() {
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState<string>('all');
   const [carrierCode, setCarrierCode] = useState<string>('');
+  const [searchDraft, setSearchDraft] = useState('');
   const [search, setSearch] = useState('');
+  const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
   const shipments = useQuery({
@@ -108,8 +110,10 @@ export function ShipmentsPage() {
             {canExport ? (
               <Button
                 variant="secondary"
+                loading={exporting}
                 onClick={async () => {
                   setExportError(null);
+                  setExporting(true);
                   try {
                     // The export always covers the whole workspace, not the
                     // current filters; customer email is opt-in.
@@ -121,6 +125,8 @@ export function ShipmentsPage() {
                     );
                   } catch (error) {
                     setExportError(error instanceof ApiError ? error.message : 'Export failed.');
+                  } finally {
+                    setExporting(false);
                   }
                 }}
               >
@@ -135,20 +141,41 @@ export function ShipmentsPage() {
         <div className="flex flex-wrap items-end gap-3 border-b border-line p-3">
           <form
             className="min-w-52 flex-1"
+            role="search"
             onSubmit={(event) => {
               event.preventDefault();
+              setSearch(searchDraft.trim());
               setPage(1);
             }}
           >
             <label htmlFor="shipment-search" className="mb-1 block text-xs font-medium text-ink-muted">
               Search
             </label>
-            <Input
-              id="shipment-search"
-              value={search}
-              placeholder="Tracking number, order or customer"
-              onChange={(event) => setSearch(event.target.value)}
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                id="shipment-search"
+                className="min-w-40 flex-1"
+                value={searchDraft}
+                placeholder="Tracking number, order or customer"
+                onChange={(event) => setSearchDraft(event.target.value)}
+              />
+              <Button type="submit" variant="secondary">
+                Search
+              </Button>
+              {search || searchDraft ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    setSearchDraft('');
+                    setSearch('');
+                    setPage(1);
+                  }}
+                >
+                  Clear
+                </Button>
+              ) : null}
+            </div>
           </form>
           <div>
             <label htmlFor="shipment-status" className="mb-1 block text-xs font-medium text-ink-muted">
@@ -193,9 +220,7 @@ export function ShipmentsPage() {
         </div>
 
         {exportError ? (
-          <p role="alert" className="border-b border-line px-4 py-2 text-[13px] text-[color:var(--color-danger)]">
-            {exportError}
-          </p>
+          <Alert tone="danger" className="mx-4 mt-3">{exportError}</Alert>
         ) : null}
 
         <DataTable
@@ -223,10 +248,6 @@ export function ShipmentsPage() {
           />
         ) : null}
       </Card>
-
-      {shipments.isError ? (
-        <ErrorState message="Something went wrong loading shipments." onRetry={() => void shipments.refetch()} />
-      ) : null}
     </>
   );
 }

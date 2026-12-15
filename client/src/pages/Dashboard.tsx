@@ -13,8 +13,9 @@ import { SHIPMENT_STATUSES, SHIPMENT_STATUS_LABELS } from '@shipcheck/shared';
 import { api } from '../lib/api';
 import { formatDateTime, relativeTime } from '../lib/format';
 import { useSession } from '../lib/session';
-import { Card, EmptyState, ErrorState, PageHeader, TableSkeleton } from '../components/ui';
+import { Card, EmptyState, ErrorState, PageHeader, TableSkeleton, buttonClass } from '../components/ui';
 import {
+  DefinitionList,
   ExceptionTypeLabel,
   MetricCard,
   ProportionBars,
@@ -93,27 +94,27 @@ export function DashboardPage() {
           <TableSkeleton rows={4} columns={4} />
         ) : (
           <>
-            <div className="dashboard-hero flex flex-wrap items-end justify-between gap-5 rounded-sm border border-brand-400/30 p-5 sm:p-7">
+            <section className="card flex flex-wrap items-end justify-between gap-5 border-l-4 border-brand-500 p-5 sm:p-7">
               <div>
-                <p className="dashboard-kicker">Control tower / shipment pulse</p>
-                <h2 className="mt-2 text-2xl text-white">Keep every delivery moving.</h2>
-                <p className="mt-2 max-w-xl text-sm text-white/70">
+                <p className="text-2xs font-bold uppercase tracking-[0.15em] text-brand-700">Control tower / shipment pulse</p>
+                <h2 className="mt-2 text-xl">Keep every delivery moving.</h2>
+                <p className="mt-2 max-w-xl text-meta text-ink-muted">
                   {data.openExceptions > 0
                     ? `${data.openExceptions} exception${data.openExceptions === 1 ? '' : 's'} need a decision.`
                     : 'No open exceptions are waiting for an owner.'}
                 </p>
               </div>
-              <Link to={`/${activeOrganizationId}/shipments`} className="rounded-sm bg-brand-500 px-4 py-2 text-sm font-bold text-ink no-underline transition hover:bg-brand-400">
-                Open shipment board →
+              <Link to={`/${activeOrganizationId}/shipments`} className={buttonClass('primary')}>
+                Open shipment board
               </Link>
-            </div>
+            </section>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <MetricCard
                 label="Shipments tracked"
                 value={data.totals}
                 hint="Not archived."
                 footer={
-                  <Link to={`/${activeOrganizationId}/shipments`} className="text-[13px] text-brand-700 underline">
+                  <Link to={`/${activeOrganizationId}/shipments`} className="text-meta text-brand-700 underline">
                     View all shipments
                   </Link>
                 }
@@ -127,7 +128,7 @@ export function DashboardPage() {
                     : 'Nothing open.'
                 }
                 footer={
-                  <Link to={`/${activeOrganizationId}/exceptions`} className="text-[13px] text-brand-700 underline">
+                  <Link to={`/${activeOrganizationId}/exceptions`} className="text-meta text-brand-700 underline">
                     Work the queue
                   </Link>
                 }
@@ -176,7 +177,7 @@ export function DashboardPage() {
                         <div className="min-w-0">
                           <Link
                             to={`/${activeOrganizationId}/exceptions/${exception.id}`}
-                            className="tabular block truncate text-[13px] font-medium text-ink underline"
+                            className="tabular block truncate text-meta font-medium text-ink underline"
                           >
                             {exception.trackingNumber}
                           </Link>
@@ -198,25 +199,27 @@ export function DashboardPage() {
                 {data.carrierBreakdown.length === 0 ? (
                   <EmptyState title="No carriers yet" description="Add a shipment to see the breakdown." />
                 ) : (
-                  <table className="w-full text-left text-[13px]">
-                    <caption className="sr-only">Shipment and exception counts per carrier</caption>
-                    <thead>
-                      <tr className="border-b border-line text-xs text-ink-muted uppercase">
-                        <th scope="col" className="py-2 font-semibold">Carrier</th>
-                        <th scope="col" className="py-2 text-right font-semibold">Shipments</th>
-                        <th scope="col" className="py-2 text-right font-semibold">Exceptions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.carrierBreakdown.map((row) => (
-                        <tr key={row.carrierCode} className="border-b border-line last:border-0">
-                          <td className="py-2 text-ink">{row.carrierName}</td>
-                          <td className="tabular py-2 text-right">{row.count}</td>
-                          <td className="tabular py-2 text-right">{row.exceptions}</td>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-meta">
+                      <caption className="sr-only">Shipment and exception counts per carrier</caption>
+                      <thead>
+                        <tr className="border-b border-line text-xs text-ink-muted uppercase">
+                          <th scope="col" className="py-2 font-semibold">Carrier</th>
+                          <th scope="col" className="py-2 text-right font-semibold">Shipments</th>
+                          <th scope="col" className="py-2 text-right font-semibold">Exceptions</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {data.carrierBreakdown.map((row) => (
+                          <tr key={row.carrierCode} className="border-b border-line last:border-0">
+                            <td className="py-2 text-ink">{row.carrierName}</td>
+                            <td className="tabular py-2 text-right">{row.count}</td>
+                            <td className="tabular py-2 text-right">{row.exceptions}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
               </Card>
             </div>
@@ -228,48 +231,48 @@ export function DashboardPage() {
               {data.agingList.length === 0 ? (
                 <EmptyState title="Everything is moving" description="No shipment is currently stalled." />
               ) : (
-                <table className="w-full text-left text-[13px]">
-                  <caption className="sr-only">Shipments with the longest time since their last event</caption>
-                  <thead>
-                    <tr className="border-b border-line text-xs text-ink-muted uppercase">
-                      <th scope="col" className="py-2 font-semibold">Tracking number</th>
-                      <th scope="col" className="py-2 font-semibold">Customer</th>
-                      <th scope="col" className="py-2 font-semibold">Status</th>
-                      <th scope="col" className="py-2 font-semibold">Last event</th>
-                      <th scope="col" className="py-2 text-right font-semibold">Quiet for</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.agingList.map((row) => (
-                      <tr key={row.shipmentId} className="border-b border-line last:border-0">
-                        <td className="tabular py-2">
-                          <Link
-                            to={`/${activeOrganizationId}/shipments/${row.shipmentId}`}
-                            className="text-ink underline"
-                          >
-                            {row.trackingNumber}
-                          </Link>
-                        </td>
-                        <td className="py-2 text-ink-muted">{row.customerName ?? '—'}</td>
-                        <td className="py-2"><ShipmentStatusBadge status={row.status} /></td>
-                        <td className="py-2 text-ink-muted">{formatDateTime(row.lastEventAt)}</td>
-                        <td className="tabular py-2 text-right">{Math.round(row.ageHours)}h</td>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[36rem] text-left text-meta">
+                    <caption className="sr-only">Shipments with the longest time since their last event</caption>
+                    <thead>
+                      <tr className="border-b border-line text-xs text-ink-muted uppercase">
+                        <th scope="col" className="py-2 font-semibold">Tracking number</th>
+                        <th scope="col" className="py-2 font-semibold">Customer</th>
+                        <th scope="col" className="py-2 font-semibold">Status</th>
+                        <th scope="col" className="py-2 font-semibold">Last event</th>
+                        <th scope="col" className="py-2 text-right font-semibold">Quiet for</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {data.agingList.map((row) => (
+                        <tr key={row.shipmentId} className="border-b border-line last:border-0">
+                          <td className="tabular py-2">
+                            <Link
+                              to={`/${activeOrganizationId}/shipments/${row.shipmentId}`}
+                              className="text-ink underline"
+                            >
+                              {row.trackingNumber}
+                            </Link>
+                          </td>
+                          <td className="py-2 text-ink-muted">{row.customerName ?? '—'}</td>
+                          <td className="py-2"><ShipmentStatusBadge status={row.status} /></td>
+                          <td className="py-2 text-ink-muted">{formatDateTime(row.lastEventAt)}</td>
+                          <td className="tabular py-2 text-right">{Math.round(row.ageHours)}h</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </Card>
 
             <Card title="How these numbers are calculated">
-              <dl className="space-y-2 text-[13px]">
-                {Object.entries(data.definitions).map(([term, description]) => (
-                  <div key={term}>
-                    <dt className="font-medium text-ink">{term.replace(/_/g, ' ')}</dt>
-                    <dd className="text-ink-muted">{description}</dd>
-                  </div>
-                ))}
-              </dl>
+              <DefinitionList
+                items={Object.entries(data.definitions).map(([term, description]) => ({
+                  term: term.replace(/_/g, ' '),
+                  description,
+                }))}
+              />
             </Card>
           </>
         )}

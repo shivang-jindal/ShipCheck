@@ -9,7 +9,7 @@ import {
   googleSignInConfigured,
   requestGoogleIdToken,
 } from '../lib/firebase';
-import { Button } from './ui';
+import { Alert, Button } from './ui';
 
 function GoogleMark() {
   return (
@@ -66,7 +66,6 @@ export function GoogleSignInButton({
 
   return (
     <div className="mt-5">
-
       <Button
         type="button"
         variant="secondary"
@@ -91,12 +90,9 @@ export function GoogleSignInButton({
       ) : null}
 
       {error ? (
-        <p
-          role="alert"
-          className="mt-2 text-center text-[13px] text-[color:var(--color-danger)]"
-        >
+        <Alert tone="danger" className="mt-2">
           {error}
-        </p>
+        </Alert>
       ) : null}
     </div>
   );

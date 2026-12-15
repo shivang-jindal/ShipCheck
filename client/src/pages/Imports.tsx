@@ -14,6 +14,7 @@ import { IMPORT_MAX_BYTES, IMPORT_MAX_ROWS } from '@shipcheck/shared';
 import { api, ApiError } from '../lib/api';
 import { usePermission, useSession } from '../lib/session';
 import {
+  Alert,
   Button,
   Card,
   EmptyState,
@@ -22,6 +23,7 @@ import {
   Select,
   Textarea,
 } from '../components/ui';
+import { ConfirmDialog } from '../components/Modal';
 import { MetricCard } from '../components/patterns';
 
 interface PreviewRow {
@@ -69,6 +71,8 @@ export function ImportsPage() {
   const [content, setContent] = useState('');
   const [mapping, setMapping] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<ImportPreview | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const runPreview = useMutation({
     mutationFn: () =>
@@ -80,6 +84,7 @@ export function ImportsPage() {
     onSuccess: (data) => {
       setPreview(data);
       setMapping(data.suggestedMapping);
+      commit.reset();
     },
   });
 
@@ -96,9 +101,10 @@ export function ImportsPage() {
 
   function readFile(file: File) {
     if (file.size > IMPORT_MAX_BYTES) {
-      window.alert(`That file is larger than the ${Math.round(IMPORT_MAX_BYTES / 1024 / 1024)} MB limit.`);
+      setFileError(`That file is larger than the ${Math.round(IMPORT_MAX_BYTES / 1024 / 1024)} MB limit. Split it and import the parts.`);
       return;
     }
+    setFileError(null);
     setFilename(file.name);
     const reader = new FileReader();
     reader.onload = () => setContent(String(reader.result ?? ''));
@@ -110,7 +116,7 @@ export function ImportsPage() {
       <>
         <PageHeader title="CSV import" />
         <Card>
-          <p className="text-[13px] text-ink-muted">
+          <p className="text-meta text-ink-muted">
             Your role does not allow running imports. Ask an admin for the
             <code className="mx-1">import.run</code> permission.
           </p>
@@ -138,14 +144,15 @@ export function ImportsPage() {
               if (content.trim()) runPreview.mutate();
             }}
           >
-            <Field label="CSV file" hint={`Up to ${Math.round(IMPORT_MAX_BYTES / 1024 / 1024)} MB and ${IMPORT_MAX_ROWS.toLocaleString()} rows.`}>
-              {({ id, describedBy }) => (
+            <Field label="CSV file" hint={`Up to ${Math.round(IMPORT_MAX_BYTES / 1024 / 1024)} MB and ${IMPORT_MAX_ROWS.toLocaleString()} rows.`} error={fileError ?? undefined}>
+              {({ id, describedBy, invalid }) => (
                 <input
                   id={id}
                   type="file"
                   accept=".csv,text/csv"
                   aria-describedby={describedBy}
-                  className="block w-full text-[13px]"
+                  aria-invalid={invalid || undefined}
+                  className="block w-full rounded-lg border border-line-strong bg-surface-raised text-meta text-ink file:mr-3 file:cursor-pointer file:rounded-l-lg file:border-0 file:bg-surface-sunken file:px-3 file:py-2 file:text-meta file:font-medium file:text-ink hover:file:bg-line"
                   onChange={(event) => {
                     const file = event.target.files?.[0];
                     if (file) readFile(file);
@@ -169,9 +176,7 @@ export function ImportsPage() {
             </Field>
 
             {runPreview.error instanceof ApiError ? (
-              <p role="alert" className="text-[13px] text-[color:var(--color-danger)]">
-                {runPreview.error.message}
-              </p>
+              <Alert tone="danger">{runPreview.error.message}</Alert>
             ) : null}
 
             <Button type="submit" variant="primary" loading={runPreview.isPending} disabled={!content.trim()}>
@@ -189,10 +194,24 @@ export function ImportsPage() {
                 <MetricCard label="Skipped" value={result.skipped} />
                 <MetricCard label="Failed" value={result.failed} />
               </div>
-              <p className="mt-3 text-[13px] text-ink-muted">{result.message}</p>
-              <Button className="mt-3" variant="secondary" onClick={() => navigate(`/${activeOrganizationId}/shipments`)}>
-                View shipments
-              </Button>
+              <p className="mt-3 text-meta text-ink-muted">{result.message}</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button variant="secondary" onClick={() => navigate(`/${activeOrganizationId}/shipments`)}>
+                  View shipments
+                </Button>
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    commit.reset();
+                    setPreview(null);
+                    setContent('');
+                    setFilename('');
+                    setMapping({});
+                  }}
+                >
+                  Import another file
+                </Button>
+              </div>
             </Card>
           ) : null}
 
@@ -219,7 +238,7 @@ export function ImportsPage() {
                 </div>
 
                 <details className="mt-4">
-                  <summary className="cursor-pointer text-[13px] font-medium text-ink">
+                  <summary className="cursor-pointer text-meta font-medium text-ink">
                     Column mapping
                   </summary>
                   <div className="mt-2 grid gap-2 sm:grid-cols-2">
@@ -228,9 +247,13 @@ export function ImportsPage() {
                         {({ id }) => (
                           <Select
                             id={id}
-                            value={preview.suggestedMapping[header] ?? ''}
+                            value={mapping[header] ?? preview.suggestedMapping[header] ?? ''}
                             onChange={(event) =>
-                              setMapping({ ...preview.suggestedMapping, [header]: event.target.value })
+                              setMapping({
+                                ...preview.suggestedMapping,
+                                ...mapping,
+                                [header]: event.target.value,
+                              })
                             }
                           >
                             <option value="">Do not import</option>
@@ -265,13 +288,17 @@ export function ImportsPage() {
                     variant="primary"
                     loading={commit.isPending}
                     disabled={preview.validRows === 0}
-                    onClick={() => commit.mutate()}
+                    onClick={() => setConfirmOpen(true)}
                   >
                     Import {preview.validRows} valid row{preview.validRows === 1 ? '' : 's'}
                   </Button>
                   {commit.error instanceof ApiError ? (
-                    <p role="alert" className="mt-2 text-[13px] text-[color:var(--color-danger)]">
-                      {commit.error.message}
+                    <Alert tone="danger" className="mt-2">{commit.error.message}</Alert>
+                  ) : null}
+                  {preview.validRows === 0 ? (
+                    <p className="mt-2 text-xs text-ink-subtle">
+                      Nothing can be imported until at least one row is valid. Fix the source file
+                      and preview again.
                     </p>
                   ) : null}
                 </div>
@@ -283,7 +310,7 @@ export function ImportsPage() {
                   description="Each skipped row is listed with the reason. Fix the source file and import again."
                 >
                   <div className="overflow-x-auto">
-                    <table className="w-full text-left text-[13px]">
+                    <table className="w-full text-left text-meta">
                       <caption className="sr-only">Rows that will be skipped</caption>
                       <thead>
                         <tr className="border-b border-line text-xs text-ink-muted uppercase">
@@ -309,7 +336,7 @@ export function ImportsPage() {
                   <EmptyState title="No valid rows" description="Nothing in this file can be imported as-is." />
                 ) : (
                   <div className="overflow-x-auto">
-                    <table className="w-full text-left text-[13px]">
+                    <table className="w-full text-left text-meta">
                       <caption className="sr-only">Preview of rows that will be imported</caption>
                       <thead>
                         <tr className="border-b border-line text-xs text-ink-muted uppercase">
@@ -337,6 +364,36 @@ export function ImportsPage() {
           ) : null}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmOpen && preview !== null}
+        onClose={() => setConfirmOpen(false)}
+        title="Import these rows?"
+        summary={
+          preview ? (
+            <>
+              <p>
+                ShipCheck will write <strong className="text-ink">{preview.validRows}</strong> row
+                {preview.validRows === 1 ? '' : 's'} into this workspace.
+                {preview.invalidRows > 0
+                  ? ` ${preview.invalidRows} invalid row${preview.invalidRows === 1 ? '' : 's'} will be skipped.`
+                  : ''}
+              </p>
+              <p>Re-importing the same file is safe: rows that already exist are reported as failures, never created twice.</p>
+            </>
+          ) : null
+        }
+        confirmLabel={`Import ${preview?.validRows ?? 0} row${preview?.validRows === 1 ? '' : 's'}`}
+        tone="primary"
+        onConfirm={async () => {
+          try {
+            await commit.mutateAsync();
+          } catch {
+            // The failure is shown next to the import button.
+          }
+          setConfirmOpen(false);
+        }}
+      />
     </>
   );
 }

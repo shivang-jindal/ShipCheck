@@ -17,18 +17,30 @@ import {
 } from '@shipcheck/shared';
 
 import { classNames, formatDateTime } from '../lib/format';
-import { Badge, Button, EmptyState, ErrorState, TableSkeleton, type BadgeTone } from './ui';
+import {
+  Badge,
+  BanIcon,
+  Button,
+  CheckIcon,
+  ClockIcon,
+  EmptyState,
+  ErrorState,
+  FileIcon,
+  TableSkeleton,
+  WarningIcon,
+  type BadgeTone,
+} from './ui';
 
 /* -------------------------------------------------------------------------- */
 /* Status badges                                                              */
 /* -------------------------------------------------------------------------- */
 
 const ICONS = {
-  clock: <svg className="h-3 w-3" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth="1.8" /><path d="M10 6v4l2.5 1.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>,
-  check: <svg className="h-3 w-3" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m4.5 10.5 3.5 3.5 7.5-8" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>,
-  ban: <svg className="h-3 w-3" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth="1.8" /><path d="m5.5 5.5 9 9" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>,
-  file: <svg className="h-3 w-3" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 2.5h6l4 4v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-14a1 1 0 0 1 1-1Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /></svg>,
-  warn: <svg className="h-3 w-3" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 6.5v4.5M10 14h.01M8.6 2.9 2.3 14.4A1.6 1.6 0 0 0 3.7 17h12.6a1.6 1.6 0 0 0 1.4-2.6L11.4 2.9a1.6 1.6 0 0 0-2.8 0Z" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>,
+  clock: <ClockIcon className="h-3 w-3" />,
+  check: <CheckIcon className="h-3 w-3" />,
+  ban: <BanIcon className="h-3 w-3" />,
+  file: <FileIcon className="h-3 w-3" />,
+  warn: <WarningIcon className="h-3 w-3" />,
 };
 
 const SHIPMENT_TONES: Record<ShipmentStatus, { tone: BadgeTone; icon: keyof typeof ICONS }> = {
@@ -118,13 +130,13 @@ export function MetricCard({
   return (
     <div className="card flex flex-col gap-2 p-4">
       <div className="flex items-start justify-between gap-2">
-        <p className="text-[13px] font-medium text-ink-muted">{label}</p>
+        <p className="text-meta font-medium text-ink-muted">{label}</p>
         {icon ? <span className="text-ink-subtle">{icon}</span> : null}
       </div>
       <p className="tabular text-2xl font-semibold text-ink">{value}</p>
       {trend ? (
         <p className="text-xs text-ink-muted">
-          <span className={trend.value >= 0 ? 'text-[color:var(--color-success)]' : 'text-[color:var(--color-danger)]'}>
+          <span className={trend.value >= 0 ? 'text-success' : 'text-danger'}>
             {trend.value >= 0 ? '+' : ''}
             {trend.value.toFixed(1)}%
           </span>{' '}
@@ -187,7 +199,7 @@ export function DataTable<T>({
     <>
       {/* Desktop: a real table with column headers. */}
       <div className="hidden overflow-x-auto md:block" data-slot="scroll">
-        <table className="w-full border-collapse text-left text-[13px]">
+        <table className="w-full border-collapse text-left text-meta">
           <caption className="sr-only">{caption}</caption>
           <thead>
             <tr className="border-b border-line">
@@ -211,9 +223,20 @@ export function DataTable<T>({
                         className="inline-flex items-center gap-1 rounded hover:text-ink"
                       >
                         {column.header}
-                        <span aria-hidden="true" className="text-[10px]">
-                          {isSorted ? (sort!.order === 'asc' ? '▲' : '▼') : '↕'}
-                        </span>
+                        <svg className="h-3 w-3" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                          {isSorted ? (
+                            sort!.order === 'asc' ? (
+                              <path d="m6 12 4-4 4 4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                            ) : (
+                              <path d="m6 8 4 4 4-4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                            )
+                          ) : (
+                            <>
+                              <path d="m7 8 3-3 3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" opacity=".5" />
+                              <path d="m7 12 3 3 3-3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" opacity=".5" />
+                            </>
+                          )}
+                        </svg>
                       </button>
                     ) : (
                       column.header
@@ -254,8 +277,10 @@ export function DataTable<T>({
                   <dl className="grid grid-cols-2 gap-x-3 gap-y-1">
                     {columns.map((column) => (
                       <div key={column.key} className={column.hideOnMobile ? 'hidden' : 'contents'}>
-                        <dt className="text-xs text-ink-subtle">{column.header}</dt>
-                        <dd className="text-[13px] text-ink">{column.render(row)}</dd>
+                        {typeof column.header === 'string' ? (
+                          <dt className="text-xs text-ink-subtle">{column.header}</dt>
+                        ) : null}
+                        <dd className="min-w-0 break-words text-meta text-ink">{column.render(row)}</dd>
                       </div>
                     ))}
                   </dl>
@@ -264,8 +289,10 @@ export function DataTable<T>({
                 <dl className="grid grid-cols-2 gap-x-3 gap-y-1">
                   {columns.map((column) => (
                     <div key={column.key} className={column.hideOnMobile ? 'hidden' : 'contents'}>
-                      <dt className="text-xs text-ink-subtle">{column.header}</dt>
-                      <dd className="text-[13px] text-ink">{column.render(row)}</dd>
+                      {typeof column.header === 'string' ? (
+                        <dt className="text-xs text-ink-subtle">{column.header}</dt>
+                      ) : null}
+                      <dd className="min-w-0 break-words text-meta text-ink">{column.render(row)}</dd>
                     </div>
                   ))}
                 </dl>
@@ -299,7 +326,7 @@ export function Pagination({
 
   return (
     <nav
-      className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-3 text-[13px] text-ink-muted"
+      className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-3 text-meta text-ink-muted"
       aria-label="Pagination"
     >
       <p aria-live="polite">
@@ -341,6 +368,9 @@ export function CopyButton({ value, label = 'Copy' }: { value: string; label?: s
       }}
     >
       {state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : label}
+      <span className="sr-only" aria-live="polite">
+        {state === 'copied' ? 'Copied to clipboard' : state === 'failed' ? 'Copy failed' : ''}
+      </span>
     </Button>
   );
 }
@@ -365,7 +395,7 @@ export function BarChart({
   emptyMessage?: string;
 }) {
   if (data.length === 0) {
-    return <p className="px-4 py-8 text-center text-[13px] text-ink-subtle">{emptyMessage}</p>;
+    return <p className="px-4 py-8 text-center text-meta text-ink-subtle">{emptyMessage}</p>;
   }
 
   const max = Math.max(...data.map((entry) => entry.value), 1);
@@ -384,7 +414,7 @@ export function BarChart({
           );
         })}
       </ul>
-      <table className="w-full text-left text-[13px]">
+      <table className="w-full text-left text-meta">
         <caption className="sr-only">{label}</caption>
         <thead>
           <tr className="border-b border-line text-xs text-ink-muted uppercase">
@@ -419,7 +449,7 @@ export function ProportionBars({
   valueLabel?: string;
 }) {
   if (data.length === 0) {
-    return <p className="py-6 text-center text-[13px] text-ink-subtle">{emptyMessage}</p>;
+    return <p className="py-6 text-center text-meta text-ink-subtle">{emptyMessage}</p>;
   }
   const total = data.reduce((sum, entry) => sum + entry.value, 0) || 1;
 
@@ -427,7 +457,7 @@ export function ProportionBars({
     <ul className="space-y-3">
       {data.map((entry) => (
         <li key={entry.label}>
-          <div className="mb-1 flex items-baseline justify-between gap-3 text-[13px]">
+          <div className="mb-1 flex items-baseline justify-between gap-3 text-meta">
             <span className="text-ink">{entry.label}</span>
             <span className="tabular font-medium text-ink">
               {entry.value}
@@ -449,7 +479,7 @@ export function ProportionBars({
 
 export function DefinitionList({ items }: { items: Array<{ term: string; description: string }> }) {
   return (
-    <dl className="space-y-2 text-[13px]">
+    <dl className="space-y-2 text-meta">
       {items.map((item) => (
         <div key={item.term}>
           <dt className="font-medium text-ink">{item.term}</dt>
@@ -474,7 +504,7 @@ export function ActivityTimeline({
         <h2>{title}</h2>
       </header>
       {events.length === 0 ? (
-        <p className="px-4 py-6 text-center text-[13px] text-ink-subtle">No recorded activity yet.</p>
+        <p className="px-4 py-6 text-center text-meta text-ink-subtle">No recorded activity yet.</p>
       ) : (
         <ol className="px-4 py-3">
           {events.map((event, index) => (
@@ -484,7 +514,7 @@ export function ActivityTimeline({
                 {index < events.length - 1 ? <span className="mt-1 w-px flex-1 bg-line" /> : null}
               </span>
               <div className="min-w-0 flex-1">
-                <p className="text-[13px] capitalize text-ink">{event.title}</p>
+                <p className="text-meta capitalize text-ink">{event.title}</p>
                 <p className="text-xs text-ink-subtle">{formatDateTime(event.at)}</p>
                 {event.detail ? <p className="text-xs text-ink-muted">{event.detail}</p> : null}
               </div>

@@ -15,6 +15,7 @@ import { api } from '../lib/api';
 import { todayIso } from '../lib/format';
 import { useSession } from '../lib/session';
 import {
+  Alert,
   Card,
   EmptyState,
   ErrorState,
@@ -22,8 +23,10 @@ import {
   Input,
   PageHeader,
   Select,
+  Spinner,
+  TableSkeleton,
 } from '../components/ui';
-import { BarChart, MetricCard, ProportionBars } from '../components/patterns';
+import { BarChart, MetricCard, ProportionBars, ShipmentStatusBadge } from '../components/patterns';
 
 interface DeliveryReport {
   range: { from: string; to: string };
@@ -69,6 +72,7 @@ export function AnalyticsPage() {
   const [from, setFrom] = useState(`${todayIso().slice(0, 4)}-01-01`);
   const [to, setTo] = useState(todayIso());
   const [carrierCode, setCarrierCode] = useState('');
+  const rangeInvalid = Boolean(from && to && from > to);
 
   const report = useQuery({
     queryKey: ['shipcheck', activeOrganizationId, 'delivery', from, to, carrierCode],
@@ -80,7 +84,7 @@ export function AnalyticsPage() {
           ...(carrierCode ? { carrierCode } : {}),
         })}`,
       ),
-    enabled: Boolean(activeOrganizationId),
+    enabled: Boolean(activeOrganizationId) && !rangeInvalid,
   });
 
   const data = report.data;
@@ -97,12 +101,20 @@ export function AnalyticsPage() {
         <div className="flex flex-wrap items-end gap-3">
           <Field label="From">
             {({ id }) => (
-              <Input id={id} type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
+              <Input id={id} type="date" max={to || undefined} value={from} onChange={(event) => setFrom(event.target.value)} />
             )}
           </Field>
-          <Field label="To">
-            {({ id }) => (
-              <Input id={id} type="date" value={to} onChange={(event) => setTo(event.target.value)} />
+          <Field label="To" error={rangeInvalid ? 'Choose a date on or after the start date.' : undefined}>
+            {({ id, describedBy, invalid }) => (
+              <Input
+                id={id}
+                type="date"
+                min={from || undefined}
+                aria-describedby={describedBy}
+                invalid={invalid}
+                value={to}
+                onChange={(event) => setTo(event.target.value)}
+              />
             )}
           </Field>
           <Field label="Carrier">
@@ -117,16 +129,31 @@ export function AnalyticsPage() {
               </Select>
             )}
           </Field>
+          {report.isFetching && !rangeInvalid ? (
+            <span role="status" className="flex items-center gap-1.5 pb-2 text-xs text-ink-muted">
+              <Spinner className="h-3 w-3" /> Updating…
+            </span>
+          ) : null}
         </div>
       </Card>
 
-      {report.isError ? (
+      {rangeInvalid ? (
+        <Card>
+          <Alert tone="warning">
+            The start date is after the end date, so nothing is loaded. Adjust the range to see the report.
+          </Alert>
+        </Card>
+      ) : report.isLoading ? (
+        <Card>
+          <TableSkeleton rows={4} columns={4} />
+        </Card>
+      ) : report.isError ? (
         <Card>
           <ErrorState message="Could not load the delivery report." onRetry={() => void report.refetch()} />
         </Card>
       ) : null}
 
-      {data ? (
+      {data && !rangeInvalid ? (
         <div className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <MetricCard
@@ -156,11 +183,15 @@ export function AnalyticsPage() {
           </div>
 
           <Card title="Read this before using the numbers">
-            <ul className="list-disc space-y-1 pl-5 text-[13px] text-ink-muted">
-              {data.warnings.map((warning) => (
-                <li key={warning}>{warning}</li>
-              ))}
-            </ul>
+            {data.warnings.length === 0 ? (
+              <p className="text-meta text-ink-muted">No caveats apply to this range.</p>
+            ) : (
+              <ul className="list-disc space-y-1 pl-5 text-meta text-ink-muted">
+                {data.warnings.map((warning) => (
+                  <li key={warning}>{warning}</li>
+                ))}
+              </ul>
+            )}
           </Card>
 
           <div className="grid gap-4 lg:grid-cols-2">
@@ -174,9 +205,10 @@ export function AnalyticsPage() {
               />
             </Card>
 
-            <Card title="Shipments created per day">
+            <Card title="Outcome counts">
               <BarChart
-                label="Shipments created per day"
+                label="Shipment outcome counts"
+                valueLabel="Shipments"
                 emptyMessage="No shipments in this range."
                 data={data.outcomes.map((row) => ({ label: row.label, value: row.count }))}
               />
@@ -193,30 +225,32 @@ export function AnalyticsPage() {
                 description="Transit time needs a ship date and a delivery date. Nothing in this range has both."
               />
             ) : (
-              <table className="w-full text-left text-[13px]">
-                <caption className="sr-only">Average transit hours by carrier</caption>
-                <thead>
-                  <tr className="border-b border-line text-xs text-ink-muted uppercase">
-                    <th scope="col" className="py-2 font-semibold">Carrier</th>
-                    <th scope="col" className="py-2 text-right font-semibold">Sample size</th>
-                    <th scope="col" className="py-2 text-right font-semibold">Average hours</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.averageTransitHoursByCarrier.map((row) => (
-                    <tr key={row.carrierCode} className="border-b border-line last:border-0">
-                      <td className="py-2 text-ink">{row.carrierName}</td>
-                      <td className="tabular py-2 text-right">{row.sampleSize}</td>
-                      <td className="tabular py-2 text-right">
-                        {row.averageHours}
-                        {row.sampleSize < 5 ? (
-                          <span className="ml-2 text-xs text-ink-subtle">too small to compare</span>
-                        ) : null}
-                      </td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-meta">
+                  <caption className="sr-only">Average transit hours by carrier</caption>
+                  <thead>
+                    <tr className="border-b border-line text-xs text-ink-muted uppercase">
+                      <th scope="col" className="py-2 font-semibold">Carrier</th>
+                      <th scope="col" className="py-2 text-right font-semibold">Sample size</th>
+                      <th scope="col" className="py-2 text-right font-semibold">Average hours</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {data.averageTransitHoursByCarrier.map((row) => (
+                      <tr key={row.carrierCode} className="border-b border-line last:border-0">
+                        <td className="py-2 text-ink">{row.carrierName}</td>
+                        <td className="tabular py-2 text-right">{row.sampleSize}</td>
+                        <td className="tabular py-2 text-right">
+                          {row.averageHours}
+                          {row.sampleSize < 5 ? (
+                            <span className="ml-2 text-xs text-ink-subtle">too small to compare</span>
+                          ) : null}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </Card>
 
@@ -255,37 +289,39 @@ export function AnalyticsPage() {
                 description="Every open shipment in this range is either inside its estimated window or has no estimate."
               />
             ) : (
-              <table className="w-full text-left text-[13px]">
-                <caption className="sr-only">Open shipments past their estimated delivery date</caption>
-                <thead>
-                  <tr className="border-b border-line text-xs text-ink-muted uppercase">
-                    <th scope="col" className="py-2 font-semibold">Shipment</th>
-                    <th scope="col" className="py-2 font-semibold">Carrier</th>
-                    <th scope="col" className="py-2 font-semibold">Status</th>
-                    <th scope="col" className="py-2 text-right font-semibold">Days past estimate</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.etaPerformance.atRisk.map((row) => (
-                    <tr key={row.shipmentId} className="border-b border-line last:border-0">
-                      <td className="py-2">
-                        <Link
-                          to={`/${activeOrganizationId}/shipments/${row.shipmentId}`}
-                          className="tabular text-ink underline"
-                        >
-                          {row.trackingNumber}
-                        </Link>
-                        {row.customerName ? (
-                          <span className="ml-2 text-xs text-ink-subtle">{row.customerName}</span>
-                        ) : null}
-                      </td>
-                      <td className="py-2 text-ink">{row.carrierName}</td>
-                      <td className="py-2 text-ink">{row.status.replace(/_/g, ' ')}</td>
-                      <td className="tabular py-2 text-right">{row.daysLate}</td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-meta">
+                  <caption className="sr-only">Open shipments past their estimated delivery date</caption>
+                  <thead>
+                    <tr className="border-b border-line text-xs text-ink-muted uppercase">
+                      <th scope="col" className="py-2 font-semibold">Shipment</th>
+                      <th scope="col" className="py-2 font-semibold">Carrier</th>
+                      <th scope="col" className="py-2 font-semibold">Status</th>
+                      <th scope="col" className="py-2 text-right font-semibold">Days past estimate</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {data.etaPerformance.atRisk.map((row) => (
+                      <tr key={row.shipmentId} className="border-b border-line last:border-0">
+                        <td className="py-2">
+                          <Link
+                            to={`/${activeOrganizationId}/shipments/${row.shipmentId}`}
+                            className="tabular text-ink underline"
+                          >
+                            {row.trackingNumber}
+                          </Link>
+                          {row.customerName ? (
+                            <span className="ml-2 text-xs text-ink-subtle">{row.customerName}</span>
+                          ) : null}
+                        </td>
+                        <td className="py-2 text-ink">{row.carrierName}</td>
+                        <td className="py-2"><ShipmentStatusBadge status={row.status} /></td>
+                        <td className="tabular py-2 text-right">{row.daysLate}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </Card>
 

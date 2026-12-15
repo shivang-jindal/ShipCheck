@@ -8,7 +8,7 @@ import { CARRIER_CATALOGUE, createShipmentSchema } from '@shipcheck/shared';
 
 import { api, ApiError } from '../lib/api';
 import { usePermission, useSession } from '../lib/session';
-import { Button, Card, Field, Input, PageHeader, Select, Textarea } from '../components/ui';
+import { Alert, Button, Card, Field, Input, PageHeader, Select, Textarea } from '../components/ui';
 
 const EMPTY = {
   trackingNumber: '',
@@ -75,7 +75,7 @@ export function ShipmentCreatePage() {
       <>
         <PageHeader title="Add shipment" />
         <Card>
-          <p className="text-[13px] text-ink-muted">
+          <p className="text-meta text-ink-muted">
             Your role does not allow adding shipments. Ask an admin or the owner for the
             <code className="mx-1">shipment.create</code> permission.
           </p>
@@ -102,12 +102,7 @@ export function ShipmentCreatePage() {
           }}
         >
           {mutation.error instanceof ApiError ? (
-            <p
-              role="alert"
-              className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-[color:var(--color-danger)]"
-            >
-              {mutation.error.message}
-            </p>
+            <Alert tone="danger">{mutation.error.message}</Alert>
           ) : null}
 
           <div className="grid gap-4 sm:grid-cols-2">

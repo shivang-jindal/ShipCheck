@@ -9,6 +9,7 @@ import { api, ApiError } from '../lib/api';
 import { formatDateTime } from '../lib/format';
 import { usePermission, useSession } from '../lib/session';
 import {
+  Alert,
   Badge,
   Button,
   Card,
@@ -18,7 +19,9 @@ import {
   Input,
   PageHeader,
   Select,
+  TableSkeleton,
 } from '../components/ui';
+import { ConfirmDialog } from '../components/Modal';
 
 interface OrganizationResponse {
   organization: {
@@ -54,17 +57,21 @@ interface AuditEntry {
 }
 
 export function SettingsPage() {
-  const { activeOrganizationId, role, signOut } = useSession();
+  const { activeOrganizationId, role, signOut, user } = useSession();
   const queryClient = useQueryClient();
   const canManageSettings = usePermission('settings.manage');
   const canManageMembers = usePermission('member.manage');
+  const canViewAudit = usePermission('audit.view');
 
   const [name, setName] = useState<string | null>(null);
+  const [nameError, setNameError] = useState<string | null>(null);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<'admin' | 'member' | 'viewer'>('member');
+  const [inviteError, setInviteError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<Member | null>(null);
 
   const organization = useQuery({
     queryKey: ['shipcheck', activeOrganizationId, 'organization'],
@@ -82,7 +89,7 @@ export function SettingsPage() {
     queryKey: ['shipcheck', activeOrganizationId, 'audit'],
     queryFn: () =>
       api.get<{ entries: AuditEntry[] }>(`/${activeOrganizationId}/audit?page=1&pageSize=50`),
-    enabled: Boolean(activeOrganizationId && usePermission('audit.view')),
+    enabled: Boolean(activeOrganizationId) && canViewAudit,
   });
 
   const invalidate = () => {
@@ -111,6 +118,7 @@ export function SettingsPage() {
       ),
     onSuccess: (data) => {
       setError(null);
+      setInviteError(null);
       setInviteEmail('');
       setInviteUrl(data.invitation.acceptUrl ?? null);
       setNotice(
@@ -130,12 +138,34 @@ export function SettingsPage() {
     mutationFn: ({ memberId, nextRole }: { memberId: string; nextRole: string }) =>
       api.patch(`/${activeOrganizationId}/members/${memberId}`, { role: nextRole }),
     onSuccess: invalidate,
+    onError: (cause) => {
+      setError(cause instanceof ApiError ? cause.message : 'Could not change the role.');
+    },
   });
 
   const removeMember = useMutation({
     mutationFn: (memberId: string) => api.del(`/${activeOrganizationId}/members/${memberId}`),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      setRemoveTarget(null);
+      setError(null);
+      setNotice('Member removed.');
+      invalidate();
+    },
+    onError: (cause) => {
+      setError(cause instanceof ApiError ? cause.message : 'Could not remove the member.');
+    },
   });
+
+  if (organization.isLoading) {
+    return (
+      <>
+        <PageHeader title="Settings" />
+        <Card>
+          <TableSkeleton rows={4} columns={2} />
+        </Card>
+      </>
+    );
+  }
 
   if (organization.isError) {
     return (
@@ -153,10 +183,10 @@ export function SettingsPage() {
       <PageHeader title="Settings" description="Workspace, team and audit trail." />
 
       {error ? (
-        <p role="alert" className="mb-4 text-[13px] text-[color:var(--color-danger)]">{error}</p>
+        <Alert tone="danger" className="mb-4">{error}</Alert>
       ) : null}
       {notice ? (
-        <p role="status" className="mb-4 text-[13px] text-[color:var(--color-success)]">{notice}</p>
+        <Alert tone="success" className="mb-4">{notice}</Alert>
       ) : null}
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -166,21 +196,32 @@ export function SettingsPage() {
             noValidate
             onSubmit={(event) => {
               event.preventDefault();
+              const value = (name ?? organization.data?.organization.name ?? '').trim();
+              if (!value) {
+                setNameError('Enter a workspace name.');
+                return;
+              }
+              setNameError(null);
               saveProfile.mutate();
             }}
           >
-            <Field label="Workspace name" required>
-              {({ id }) => (
+            <Field label="Workspace name" required error={nameError ?? undefined}>
+              {({ id, describedBy, invalid }) => (
                 <Input
                   id={id}
+                  aria-describedby={describedBy}
+                  invalid={invalid || Boolean(nameError)}
                   value={name ?? organization.data?.organization.name ?? ''}
                   disabled={!canManageSettings}
-                  onChange={(event) => setName(event.target.value)}
+                  onChange={(event) => {
+                    setName(event.target.value);
+                    if (nameError) setNameError(null);
+                  }}
                   required
                 />
               )}
             </Field>
-            <dl className="grid gap-2 text-[13px] sm:grid-cols-2">
+            <dl className="grid gap-2 text-meta sm:grid-cols-2">
               <div>
                 <dt className="text-ink-muted">Country</dt>
                 <dd className="text-ink">{organization.data?.organization.countryCode}</dd>
@@ -205,7 +246,7 @@ export function SettingsPage() {
                 Save
               </Button>
             ) : (
-              <p className="text-[13px] text-ink-muted">
+              <p className="text-meta text-ink-muted">
                 Your role cannot change workspace settings.
               </p>
             )}
@@ -219,16 +260,27 @@ export function SettingsPage() {
               noValidate
               onSubmit={(event) => {
                 event.preventDefault();
+                const email = inviteEmail.trim();
+                if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+                  setInviteError('Enter a valid email address.');
+                  return;
+                }
+                setInviteError(null);
                 invite.mutate();
               }}
             >
-              <Field label="Email" required>
-                {({ id }) => (
+              <Field label="Email" required error={inviteError ?? undefined}>
+                {({ id, describedBy, invalid }) => (
                   <Input
                     id={id}
                     type="email"
+                    aria-describedby={describedBy}
+                    invalid={invalid}
                     value={inviteEmail}
-                    onChange={(event) => setInviteEmail(event.target.value)}
+                    onChange={(event) => {
+                      setInviteEmail(event.target.value);
+                      if (inviteError) setInviteError(null);
+                    }}
                     required
                   />
                 )}
@@ -254,7 +306,7 @@ export function SettingsPage() {
               </Button>
               {inviteUrl ? (
                 <div className="rounded-lg border border-line bg-surface-sunken p-3">
-                  <p className="text-[13px] text-ink">
+                  <p className="text-meta text-ink">
                     Share this link directly. It is shown once.
                   </p>
                   <p className="tabular mt-1 break-all text-xs text-ink-muted">{inviteUrl}</p>
@@ -262,7 +314,7 @@ export function SettingsPage() {
               ) : null}
             </form>
           ) : (
-            <p className="text-[13px] text-ink-muted">
+            <p className="text-meta text-ink-muted">
               Your role cannot invite teammates.
             </p>
           )}
@@ -271,81 +323,81 @@ export function SettingsPage() {
 
       <Card className="mt-4" title="Team">
         {members.isLoading ? (
-          <p className="text-[13px] text-ink-muted">Loading…</p>
+          <TableSkeleton rows={3} columns={4} />
         ) : members.isError ? (
           <ErrorState message="Could not load members." onRetry={() => void members.refetch()} />
         ) : (members.data?.members ?? []).length === 0 ? (
           <EmptyState title="No members" description="This workspace has no members." />
         ) : (
-          <table className="w-full text-left text-[13px]">
-            <caption className="sr-only">Workspace members</caption>
-            <thead>
-              <tr className="border-b border-line text-xs text-ink-muted uppercase">
-                <th scope="col" className="py-2 font-semibold">Member</th>
-                <th scope="col" className="py-2 font-semibold">Role</th>
-                <th scope="col" className="py-2 font-semibold">Status</th>
-                <th scope="col" className="py-2 font-semibold">Joined</th>
-                <th scope="col" className="py-2 text-right font-semibold">
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {(members.data?.members ?? []).map((member) => (
-                <tr key={member.id} className="border-b border-line last:border-0">
-                  <td className="py-2">
-                    <span className="block text-ink">{member.displayName ?? member.email}</span>
-                    <span className="block text-xs text-ink-muted">{member.email}</span>
-                  </td>
-                  <td className="py-2">
-                    {canManageMembers ? (
-                      <Select
-                        aria-label={`Role for ${member.email}`}
-                        value={member.role}
-                        onChange={(event) =>
-                          changeRole.mutate({ memberId: member.id, nextRole: event.target.value })
-                        }
-                      >
-                        {(['admin', 'member', 'viewer'] as const).map((value) => (
-                          <option key={value} value={value}>
-                            {ROLE_LABELS[value]}
-                          </option>
-                        ))}
-                      </Select>
-                    ) : (
-                      <span>{ROLE_LABELS[member.role as Role] ?? member.role}</span>
-                    )}
-                  </td>
-                  <td className="py-2">
-                    <Badge tone={member.status === 'active' ? 'success' : 'neutral'}>{member.status}</Badge>
-                  </td>
-                  <td className="tabular py-2">{formatDateTime(member.joinedAt)}</td>
-                  <td className="py-2 text-right">
-                    {canManageMembers && member.role !== 'owner' ? (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        loading={removeMember.isPending}
-                        onClick={() => removeMember.mutate(member.id)}
-                      >
-                        Remove
-                      </Button>
-                    ) : null}
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[40rem] text-left text-meta">
+              <caption className="sr-only">Workspace members</caption>
+              <thead>
+                <tr className="border-b border-line text-xs text-ink-muted uppercase">
+                  <th scope="col" className="py-2 font-semibold">Member</th>
+                  <th scope="col" className="py-2 font-semibold">Role</th>
+                  <th scope="col" className="py-2 font-semibold">Status</th>
+                  <th scope="col" className="py-2 font-semibold">Joined</th>
+                  <th scope="col" className="py-2 text-right font-semibold">
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {(members.data?.members ?? []).map((member) => (
+                  <tr key={member.id} className="border-b border-line last:border-0">
+                    <td className="py-2">
+                      <span className="block text-ink">{member.displayName ?? member.email}</span>
+                      <span className="block text-xs text-ink-muted">{member.email}</span>
+                    </td>
+                    <td className="py-2">
+                      {canManageMembers ? (
+                        <Select
+                          aria-label={`Role for ${member.email}`}
+                          value={member.role}
+                          disabled={changeRole.isPending && changeRole.variables?.memberId === member.id}
+                          onChange={(event) =>
+                            changeRole.mutate({ memberId: member.id, nextRole: event.target.value })
+                          }
+                        >
+                          {(['admin', 'member', 'viewer'] as const).map((value) => (
+                            <option key={value} value={value}>
+                              {ROLE_LABELS[value]}
+                            </option>
+                          ))}
+                        </Select>
+                      ) : (
+                        <span>{ROLE_LABELS[member.role as Role] ?? member.role}</span>
+                      )}
+                    </td>
+                    <td className="py-2">
+                      <Badge tone={member.status === 'active' ? 'success' : 'neutral'}>{member.status}</Badge>
+                    </td>
+                    <td className="tabular py-2">{formatDateTime(member.joinedAt)}</td>
+                    <td className="py-2 text-right">
+                      {canManageMembers && member.role !== 'owner' ? (
+                        <Button size="sm" variant="ghost" onClick={() => setRemoveTarget(member)}>
+                          Remove
+                        </Button>
+                      ) : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </Card>
 
-      {usePermission('audit.view') ? (
+      {canViewAudit ? (
         <Card
           className="mt-4"
           title="Audit trail"
           description="Every change to a shipment, exception or setting, with who made it."
         >
-          {audit.isError ? (
+          {audit.isLoading ? (
+            <TableSkeleton rows={3} columns={2} />
+          ) : audit.isError ? (
             <ErrorState message="Could not load the audit trail." onRetry={() => void audit.refetch()} />
           ) : (audit.data?.entries ?? []).length === 0 ? (
             <EmptyState title="Nothing recorded yet" description="The audit trail is empty." />
@@ -354,7 +406,7 @@ export function SettingsPage() {
               {(audit.data?.entries ?? []).map((entry) => (
                 <li key={entry.id} className="flex items-baseline justify-between gap-3 py-2">
                   <span className="min-w-0">
-                    <span className="block text-[13px] text-ink">
+                    <span className="block text-meta text-ink">
                       {entry.action.replace(/[._]/g, ' ')}
                     </span>
                     <span className="block text-xs text-ink-muted">
@@ -373,8 +425,8 @@ export function SettingsPage() {
       ) : null}
 
       <Card className="mt-4" title="Your account">
-        <p className="text-[13px] text-ink-muted">
-          Signed in as {useSessionEmail()}. ShipCheck uses Google as its only sign-in method, so
+        <p className="text-meta text-ink-muted">
+          Signed in as {user?.email ?? 'your account'}. ShipCheck uses Google as its only sign-in method, so
           there is no password to change or reset. To use a different account, sign out and choose
           it on the Google screen.
         </p>
@@ -386,12 +438,32 @@ export function SettingsPage() {
       <p className="mt-4 text-xs text-ink-subtle">
         Roles available: {ROLES.map((value) => ROLE_LABELS[value]).join(', ')}.
       </p>
+
+      <ConfirmDialog
+        open={removeTarget !== null}
+        onClose={() => setRemoveTarget(null)}
+        title="Remove this member?"
+        summary={
+          removeTarget ? (
+            <>
+              <p>
+                <strong className="text-ink">{removeTarget.displayName ?? removeTarget.email}</strong> will
+                lose access to this workspace immediately.
+              </p>
+              <p>Their past activity stays in the audit trail.</p>
+            </>
+          ) : null
+        }
+        confirmLabel="Remove member"
+        onConfirm={async () => {
+          if (!removeTarget) return;
+          try {
+            await removeMember.mutateAsync(removeTarget.id);
+          } catch {
+            // The failure is surfaced by the page-level alert.
+          }
+        }}
+      />
     </>
   );
-}
-
-/** Small helper so the account card can name the signed-in user. */
-function useSessionEmail(): string {
-  const { user } = useSession();
-  return user?.email ?? 'your account';
 }

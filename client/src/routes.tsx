@@ -3,7 +3,7 @@ import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router-do
 
 import { AppShell } from './components/AppShell';
 import { SessionProvider, useSession } from './lib/session';
-import { Button, Card, EmptyState } from './components/ui';
+import { Button, Card, EmptyState, Spinner } from './components/ui';
 import { AcceptInvitationPage } from './pages/AcceptInvitation';
 import { AnalyticsPage } from './pages/Analytics';
 import { CarriersPage } from './pages/Carriers';
@@ -24,7 +24,9 @@ import { ShipmentsPage } from './pages/Shipments';
 function FullPageLoading() {
   return (
     <div className="flex min-h-screen items-center justify-center" role="status" aria-live="polite">
-      <span className="text-sm text-ink-muted">Loading ShipCheck…</span>
+      <span className="flex items-center gap-2 text-sm text-ink-muted">
+        <Spinner /> Loading ShipCheck…
+      </span>
     </div>
   );
 }

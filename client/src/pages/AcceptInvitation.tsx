@@ -4,7 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 
 import { acceptInvitationSchema } from '@shipcheck/shared';
 
-import { Button, Spinner } from '../components/ui';
+import { Alert, Button, Spinner } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { useSession } from '../lib/session';
 import { AuthLayout, FormError } from './AuthLayout';
@@ -35,14 +35,21 @@ export function AcceptInvitationPage() {
     <AuthLayout title="Join the organization" description="Invitations are single-use and expire after 7 days.">
       <div className="space-y-4">
         <FormError message={error} />
+        {!token ? (
+          <Alert tone="warning">
+            This link is missing its invitation token. Open the link from your invitation email,
+            or ask an admin for a new one.
+          </Alert>
+        ) : null}
         {mutation.isPending ? (
-          <p className="flex items-center gap-2 text-[13px] text-ink-muted">
+          <p className="flex items-center gap-2 text-meta text-ink-muted">
             <Spinner /> Joining…
           </p>
         ) : (
           <Button
             variant="primary"
             className="w-full"
+            loading={mutation.isPending}
             disabled={!token}
             onClick={() => mutation.mutate()}
           >

@@ -13,14 +13,14 @@ type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
 type Size = 'sm' | 'md';
 
 const VARIANTS: Record<Variant, string> = {
-  primary: 'bg-brand-600 text-white hover:bg-brand-700 disabled:bg-brand-300',
-  secondary: 'bg-white text-ink border border-line-strong hover:bg-surface-sunken',
+  primary: 'bg-brand-500 text-brand-contrast hover:bg-brand-400',
+  secondary: 'bg-surface-raised text-ink border border-line-strong hover:bg-surface-sunken',
   ghost: 'bg-transparent text-ink-muted hover:bg-surface-sunken hover:text-ink',
-  danger: 'bg-danger text-white hover:opacity-90 disabled:opacity-50',
+  danger: 'bg-danger-strong text-white hover:opacity-90',
 };
 
 const SIZES: Record<Size, string> = {
-  sm: 'h-8 px-3 text-[13px]',
+  sm: 'h-8 px-3 text-meta',
   md: 'h-10 px-4 text-sm',
 };
 
@@ -105,7 +105,7 @@ export function Field({ label, hint, error, required, children, className }: Fie
 
   return (
     <div className={classNames('flex flex-col gap-1.5', className)}>
-      <label htmlFor={id} className="text-[13px] font-medium text-ink">
+      <label htmlFor={id} className="text-meta font-medium text-ink">
         {label}
         {required ? (
           <span className="ml-1 text-danger" aria-hidden="true">
@@ -131,8 +131,11 @@ export function Field({ label, hint, error, required, children, className }: Fie
 }
 
 const controlClass =
-  'w-full rounded-lg border bg-white px-3 py-2 text-sm text-ink placeholder:text-ink-subtle ' +
+  'w-full rounded-lg border bg-surface-raised px-3 py-2 text-sm text-ink placeholder:text-ink-subtle ' +
   'disabled:cursor-not-allowed disabled:bg-surface-sunken disabled:text-ink-subtle';
+
+/** One checkbox treatment everywhere (native control, brand accent). */
+export const checkboxClass = 'h-4 w-4 shrink-0 rounded border-line-strong accent-brand-600';
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }>(
   function Input({ className, invalid, ...rest }, ref) {
@@ -176,36 +179,6 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
   },
 );
 
-export function Checkbox({
-  label,
-  hint,
-  ...rest
-}: InputHTMLAttributes<HTMLInputElement> & { label: ReactNode; hint?: ReactNode }) {
-  const id = useId();
-  const hintId = `${id}-hint`;
-  return (
-    <div className="flex items-start gap-2">
-      <input
-        id={id}
-        type="checkbox"
-        className="mt-0.5 h-4 w-4 rounded border-line-strong text-brand-600 focus-visible:ring-2"
-        aria-describedby={hint ? hintId : undefined}
-        {...rest}
-      />
-      <div className="flex flex-col gap-0.5">
-        <label htmlFor={id} className="text-[13px] text-ink">
-          {label}
-        </label>
-        {hint ? (
-          <p id={hintId} className="text-xs text-ink-subtle">
-            {hint}
-          </p>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
 /* -------------------------------------------------------------------------- */
 /* Layout                                                                     */
 /* -------------------------------------------------------------------------- */
@@ -231,7 +204,7 @@ export function Card({
         <header className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-4 py-3">
           <div className="min-w-0">
             {title ? <h2 className="truncate">{title}</h2> : null}
-            {description ? <p className="mt-0.5 text-[13px] text-ink-muted">{description}</p> : null}
+            {description ? <p className="mt-0.5 text-meta text-ink-muted">{description}</p> : null}
           </div>
           {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
         </header>
@@ -257,7 +230,7 @@ export function PageHeader({
       <div className="min-w-0">
         {breadcrumb ? <div className="mb-1 text-xs text-ink-subtle">{breadcrumb}</div> : null}
         <h1>{title}</h1>
-        {description ? <p className="mt-1 max-w-2xl text-[13px] text-ink-muted">{description}</p> : null}
+        {description ? <p className="mt-1 max-w-2xl text-meta text-ink-muted">{description}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </div>
@@ -273,10 +246,10 @@ export type BadgeTone = 'neutral' | 'brand' | 'success' | 'warning' | 'danger' |
 const BADGE_TONES: Record<BadgeTone, string> = {
   neutral: 'bg-surface-sunken text-ink-muted border-line-strong',
   brand: 'bg-brand-50 text-brand-700 border-brand-200',
-  success: 'bg-success-soft text-[color:var(--color-success)] border-transparent',
-  warning: 'bg-warning-soft text-[color:var(--color-warning)] border-transparent',
-  danger: 'bg-danger-soft text-[color:var(--color-danger)] border-transparent',
-  info: 'bg-info-soft text-[color:var(--color-info)] border-transparent',
+  success: 'bg-success-soft text-success border-transparent',
+  warning: 'bg-warning-soft text-warning border-transparent',
+  danger: 'bg-danger-soft text-danger border-transparent',
+  info: 'bg-info-soft text-info border-transparent',
 };
 
 /**
@@ -329,7 +302,7 @@ export function EmptyState({
       </div>
       <div className="max-w-md space-y-1">
         <h3>{title}</h3>
-        <p className="text-[13px] text-ink-muted">{description}</p>
+        <p className="text-meta text-ink-muted">{description}</p>
       </div>
       {action}
     </div>
@@ -350,10 +323,10 @@ export function ErrorState({
       role="alert"
       className="flex flex-col items-center gap-3 rounded-lg border border-danger/30 bg-danger-soft px-6 py-8 text-center"
     >
-      <WarningIcon className="h-5 w-5 text-[color:var(--color-danger)]" />
+      <WarningIcon className="h-5 w-5 text-danger" />
       <div className="max-w-md space-y-1">
         <h3>{title}</h3>
-        <p className="text-[13px] text-ink-muted">{message}</p>
+        <p className="text-meta text-ink-muted">{message}</p>
       </div>
       {onRetry ? (
         <Button variant="secondary" size="sm" onClick={onRetry}>
@@ -364,20 +337,57 @@ export function ErrorState({
   );
 }
 
+export type AlertTone = 'danger' | 'success' | 'warning' | 'info';
+
+const ALERT_TONES: Record<AlertTone, string> = {
+  danger: 'border-danger/30 bg-danger-soft text-danger',
+  success: 'border-success/30 bg-success-soft text-success',
+  warning: 'border-warning/30 bg-warning-soft text-warning',
+  info: 'border-info/30 bg-info-soft text-info',
+};
+
+/**
+ * One inline message treatment for form errors, saved notices and warnings.
+ * Errors announce themselves; everything else is a polite status.
+ */
+export function Alert({
+  tone = 'danger',
+  children,
+  className,
+}: {
+  tone?: AlertTone;
+  children: ReactNode;
+  className?: string;
+}) {
+  const Icon = tone === 'success' ? CheckIcon : tone === 'info' ? InfoIcon : WarningIcon;
+  return (
+    <div
+      role={tone === 'danger' ? 'alert' : 'status'}
+      className={classNames('flex items-start gap-2 rounded-lg border px-3 py-2 text-meta', ALERT_TONES[tone], className)}
+    >
+      <Icon className="mt-0.5 h-4 w-4 shrink-0" />
+      <div className="min-w-0">{children}</div>
+    </div>
+  );
+}
+
 export function Skeleton({ className }: { className?: string }) {
   return <div className={classNames('animate-pulse rounded bg-surface-sunken', className)} aria-hidden="true" />;
 }
 
 export function TableSkeleton({ rows = 5, columns = 5 }: { rows?: number; columns?: number }) {
   return (
-    <div className="space-y-2 p-4" aria-hidden="true">
-      {Array.from({ length: rows }, (_, rowIndex) => (
-        <div key={rowIndex} className="flex gap-3">
-          {Array.from({ length: columns }, (_, columnIndex) => (
-            <Skeleton key={columnIndex} className={columnIndex === 0 ? 'h-4 w-1/4' : 'h-4 flex-1'} />
-          ))}
-        </div>
-      ))}
+    <div className="space-y-2 p-4" role="status">
+      <span className="sr-only">Loading…</span>
+      <div aria-hidden="true" className="space-y-2">
+        {Array.from({ length: rows }, (_, rowIndex) => (
+          <div key={rowIndex} className="flex gap-3">
+            {Array.from({ length: columns }, (_, columnIndex) => (
+              <Skeleton key={columnIndex} className={columnIndex === 0 ? 'h-4 w-1/4' : 'h-4 flex-1'} />
+            ))}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -426,6 +436,15 @@ export function BanIcon({ className }: IconProps) {
     <svg className={className} viewBox="0 0 20 20" fill="none" aria-hidden="true">
       <circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth="1.5" />
       <path d="m5.5 5.5 9 9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export function InfoIcon({ className }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      <circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M10 9v4M10 6.5h.01" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
     </svg>
   );
 }

@@ -9,13 +9,16 @@ import { COMMENT_VISIBILITIES } from '@shipcheck/shared';
 import { api, ApiError } from '../lib/api';
 import { formatDateTime, relativeTime } from '../lib/format';
 import { usePermission, useSession } from '../lib/session';
+import { useToast } from '../components/Toast';
 import {
+  Alert,
   Button,
   Card,
   ErrorState,
   Field,
   PageHeader,
   Select,
+  TableSkeleton,
   Textarea,
 } from '../components/ui';
 import {
@@ -75,6 +78,7 @@ export function ExceptionDetailPage() {
 
   const canComment = usePermission('exception.comment');
   const canResolve = usePermission('exception.resolve');
+  const toast = useToast();
 
   const [comment, setComment] = useState('');
   const [visibility, setVisibility] = useState<'internal' | 'customer'>('internal');
@@ -83,7 +87,7 @@ export function ExceptionDetailPage() {
     status: 'resolved',
     reason: '',
   });
-  const [error, setError] = useState<string | null>(null);
+  const [resolutionError, setResolutionError] = useState<string | null>(null);
 
   const detail = useQuery({
     queryKey: ['shipcheck', activeOrganizationId, 'exception', exceptionId],
@@ -104,13 +108,21 @@ export function ExceptionDetailPage() {
 
   const acknowledge = useMutation({
     mutationFn: () => api.post(`/${activeOrganizationId}/exceptions/${exceptionId}/acknowledge`),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      toast.success('Exception acknowledged.');
+      invalidate();
+    },
+    onError: (cause) => toast.error(cause instanceof ApiError ? cause.message : 'Could not acknowledge the exception.'),
   });
 
   const assign = useMutation({
     mutationFn: (assignedUserId: string | null) =>
       api.post(`/${activeOrganizationId}/exceptions/${exceptionId}/assign`, { assignedUserId }),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      toast.success('Assignment saved.');
+      invalidate();
+    },
+    onError: (cause) => toast.error(cause instanceof ApiError ? cause.message : 'Could not change the assignment.'),
   });
 
   const addComment = useMutation({
@@ -121,8 +133,10 @@ export function ExceptionDetailPage() {
       }),
     onSuccess: () => {
       setComment('');
+      toast.success('Comment posted.');
       invalidate();
     },
+    onError: (cause) => toast.error(cause instanceof ApiError ? cause.message : 'Could not post the comment.'),
   });
 
   const resolve = useMutation({
@@ -133,6 +147,8 @@ export function ExceptionDetailPage() {
       }),
     onSuccess: () => {
       setResolveOpen(false);
+      setResolutionError(null);
+      toast.success(resolution.status === 'resolved' ? 'Exception resolved.' : 'Exception dismissed.');
       invalidate();
     },
   });
@@ -141,7 +157,9 @@ export function ExceptionDetailPage() {
     return (
       <>
         <PageHeader title="Exception" />
-        <Card>Loading…</Card>
+        <Card>
+          <TableSkeleton rows={4} columns={3} />
+        </Card>
       </>
     );
   }
@@ -178,7 +196,7 @@ export function ExceptionDetailPage() {
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
           <Card title="What happened">
-            <dl className="grid gap-3 text-[13px] sm:grid-cols-2">
+            <dl className="grid gap-3 text-meta sm:grid-cols-2">
               <div>
                 <dt className="text-ink-muted">Type</dt>
                 <dd className="text-ink"><ExceptionTypeLabel type={exception.type} /></dd>
@@ -205,12 +223,12 @@ export function ExceptionDetailPage() {
               </div>
             </dl>
             {exception.detail ? (
-              <p className="mt-3 rounded-lg border border-line bg-surface-sunken p-3 text-[13px] text-ink">
+              <p className="mt-3 rounded-lg border border-line bg-surface-sunken p-3 text-meta text-ink">
                 {exception.detail}
               </p>
             ) : null}
             {exception.resolvedAt ? (
-              <p className="mt-3 text-[13px] text-ink-muted">
+              <p className="mt-3 text-meta text-ink-muted">
                 {exception.status === 'dismissed' ? 'Dismissed' : 'Resolved'} {relativeTime(exception.resolvedAt)}
                 {exception.resolutionReason ? `: ${exception.resolutionReason}` : ''}
               </p>
@@ -229,17 +247,14 @@ export function ExceptionDetailPage() {
                   noValidate
                   onSubmit={(event) => {
                     event.preventDefault();
-                    setError(null);
+                    setResolutionError(null);
                     if (resolution.reason.trim().length < 3) {
-                      setError('Give a reason of at least 3 characters.');
+                      setResolutionError('Give a reason of at least 3 characters.');
                       return;
                     }
                     resolve.mutate();
                   }}
                 >
-                  {error ? (
-                    <p role="alert" className="text-[13px] text-[color:var(--color-danger)]">{error}</p>
-                  ) : null}
                   <Field label="Outcome" required>
                     {({ id }) => (
                       <Select
@@ -254,22 +269,24 @@ export function ExceptionDetailPage() {
                       </Select>
                     )}
                   </Field>
-                  <Field label="Reason" required hint="Shown to your team and kept in the audit trail.">
-                    {({ id, describedBy }) => (
+                  <Field label="Reason" required error={resolutionError ?? undefined} hint="Shown to your team and kept in the audit trail.">
+                    {({ id, describedBy, invalid }) => (
                       <Textarea
                         id={id}
                         rows={3}
                         aria-describedby={describedBy}
+                        invalid={invalid}
                         value={resolution.reason}
-                        onChange={(event) => setResolution({ ...resolution, reason: event.target.value })}
+                        onChange={(event) => {
+                          setResolution({ ...resolution, reason: event.target.value });
+                          if (resolutionError) setResolutionError(null);
+                        }}
                         required
                       />
                     )}
                   </Field>
                   {resolve.error instanceof ApiError ? (
-                    <p role="alert" className="text-[13px] text-[color:var(--color-danger)]">
-                      {resolve.error.message}
-                    </p>
+                    <Alert tone="danger">{resolve.error.message}</Alert>
                   ) : null}
                   <div className="flex gap-2">
                     <Button type="submit" variant="primary" loading={resolve.isPending}>
@@ -286,7 +303,7 @@ export function ExceptionDetailPage() {
 
           <Card title="Comments">
             {comments.length === 0 ? (
-              <p className="text-[13px] text-ink-muted">No comments yet.</p>
+              <p className="text-meta text-ink-muted">No comments yet.</p>
             ) : (
               <ul className="space-y-3">
                 {comments.map((entry) => (
@@ -298,14 +315,14 @@ export function ExceptionDetailPage() {
                       <span
                         className={
                           entry.visibility === 'customer'
-                            ? 'ml-auto rounded bg-brand-50 px-1.5 py-0.5 text-[11px] font-medium text-brand-700 uppercase'
-                            : 'ml-auto rounded bg-surface-sunken px-1.5 py-0.5 text-[11px] font-medium text-ink-muted uppercase'
+                            ? 'ml-auto rounded bg-brand-50 px-1.5 py-0.5 text-2xs font-medium text-brand-700 uppercase'
+                            : 'ml-auto rounded bg-surface-sunken px-1.5 py-0.5 text-2xs font-medium text-ink-muted uppercase'
                         }
                       >
                         {entry.visibility === 'customer' ? 'customer visible' : 'internal'}
                       </span>
                     </div>
-                    <p className="text-[13px] text-ink">{entry.comment}</p>
+                    <p className="text-meta text-ink">{entry.comment}</p>
                   </li>
                 ))}
               </ul>
@@ -348,7 +365,7 @@ export function ExceptionDetailPage() {
                       </Select>
                     )}
                   </Field>
-                  <Button type="submit" variant="secondary" loading={addComment.isPending}>
+                  <Button type="submit" variant="secondary" loading={addComment.isPending} disabled={!comment.trim()}>
                     Post comment
                   </Button>
                 </div>
@@ -369,7 +386,7 @@ export function ExceptionDetailPage() {
 
         <div className="space-y-4">
           <Card title="Shipment">
-            <dl className="space-y-2 text-[13px]">
+            <dl className="space-y-2 text-meta">
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-ink-muted">Tracking</dt>
                 <dd className="tabular">
@@ -393,7 +410,7 @@ export function ExceptionDetailPage() {
             </dl>
             <Link
               to={`/${activeOrganizationId}/shipments/${exception.shipmentId}`}
-              className="mt-3 inline-block text-[13px] text-brand-700 underline"
+              className="mt-3 inline-block text-meta text-brand-700 underline"
             >
               Open the shipment
             </Link>
@@ -402,11 +419,17 @@ export function ExceptionDetailPage() {
           {isOpen ? (
             <Card title="Triage">
               <div className="space-y-3">
+                {!canResolve ? (
+                  <p className="text-meta text-ink-muted">
+                    Your role can read this exception but cannot acknowledge, assign or resolve it.
+                  </p>
+                ) : null}
                 {exception.status === 'open' ? (
                   <Button
                     className="w-full"
                     variant="secondary"
                     loading={acknowledge.isPending}
+                    disabled={!canResolve}
                     onClick={() => acknowledge.mutate()}
                   >
                     Acknowledge
@@ -418,7 +441,7 @@ export function ExceptionDetailPage() {
                       id={id}
                       aria-describedby={describedBy}
                       value={exception.assignedUserId ?? ''}
-                      disabled={assign.isPending}
+                      disabled={!canResolve || assign.isPending}
                       onChange={(event) => assign.mutate(event.target.value || null)}
                     >
                       <option value="">Unassigned</option>

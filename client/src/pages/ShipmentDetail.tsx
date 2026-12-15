@@ -14,7 +14,9 @@ import {
 import { api, ApiError } from '../lib/api';
 import { formatDateTime, relativeTime, todayIso } from '../lib/format';
 import { usePermission, useSession } from '../lib/session';
+import { useToast } from '../components/Toast';
 import {
+  Alert,
   Button,
   Card,
   EmptyState,
@@ -22,7 +24,10 @@ import {
   Field,
   Input,
   PageHeader,
+  TableSkeleton,
+  checkboxClass,
 } from '../components/ui';
+import { ConfirmDialog } from '../components/Modal';
 import {
   ActivityTimeline,
   CopyButton,
@@ -87,9 +92,11 @@ export function ShipmentDetailPage() {
   const { activeOrganizationId } = useSession();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const toast = useToast();
 
   const canAddEvent = usePermission('shipment.event.manual');
   const canArchive = usePermission('shipment.archive');
+  const [confirmAction, setConfirmAction] = useState<'archive' | 'rotate' | 'revoke' | null>(null);
 
   const [eventForm, setEventForm] = useState({
     eventCode: '',
@@ -133,7 +140,11 @@ export function ShipmentDetailPage() {
     onSuccess: () => {
       setEventForm({ ...eventForm, eventCode: '', description: '', locationText: '' });
       setEventErrors({});
+      toast.success('Manual event added.');
       invalidate();
+    },
+    onError: (cause) => {
+      toast.error(cause instanceof ApiError ? cause.message : 'Could not add the event.');
     },
   });
 
@@ -143,7 +154,11 @@ export function ShipmentDetailPage() {
         archived,
         reason: archived ? 'Archived from the shipment page' : undefined,
       }),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      toast.success('Shipment archived.');
+      invalidate();
+    },
+    onError: (cause) => toast.error(cause instanceof ApiError ? cause.message : 'Could not archive the shipment.'),
   });
 
   const rotateLink = useMutation({
@@ -151,20 +166,29 @@ export function ShipmentDetailPage() {
       api.post<{ publicUrl: string }>(`/${activeOrganizationId}/shipments/${shipmentId}/public-link/rotate`),
     onSuccess: (data) => {
       setIssuedUrl(data.publicUrl);
+      toast.success('A new tracking link was issued. The old one no longer works.');
       invalidate();
     },
+    onError: (cause) => toast.error(cause instanceof ApiError ? cause.message : 'Could not create the tracking link.'),
   });
 
   const revokeLink = useMutation({
     mutationFn: () => api.post(`/${activeOrganizationId}/shipments/${shipmentId}/public-link/revoke`),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      setIssuedUrl(null);
+      toast.success('Tracking link revoked.');
+      invalidate();
+    },
+    onError: (cause) => toast.error(cause instanceof ApiError ? cause.message : 'Could not revoke the tracking link.'),
   });
 
   if (detail.isLoading) {
     return (
       <>
         <PageHeader title="Shipment" />
-        <Card>Loading…</Card>
+        <Card>
+          <TableSkeleton rows={5} columns={4} />
+        </Card>
       </>
     );
   }
@@ -198,8 +222,7 @@ export function ShipmentDetailPage() {
             {canArchive && !shipment.archivedAt ? (
               <Button
                 variant="secondary"
-                loading={archive.isPending}
-                onClick={() => archive.mutate(true)}
+                onClick={() => setConfirmAction('archive')}
               >
                 Archive
               </Button>
@@ -209,7 +232,7 @@ export function ShipmentDetailPage() {
       />
 
       {shipment.archivedAt ? (
-        <p className="mb-4 rounded-lg border border-line bg-surface-sunken px-3 py-2 text-[13px] text-ink-muted">
+        <p className="mb-4 rounded-lg border border-line bg-surface-sunken px-3 py-2 text-meta text-ink-muted">
           This shipment was archived on {formatDateTime(shipment.archivedAt)}. Its history is kept and remains readable.
         </p>
       ) : null}
@@ -234,15 +257,15 @@ export function ShipmentDetailPage() {
                     </div>
                     <div className="min-w-0 flex-1 pb-4">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[13px] font-medium text-ink">{event.description}</span>
+                        <span className="text-meta font-medium text-ink">{event.description}</span>
                         <ShipmentStatusBadge status={event.normalizedStatus} />
                         {event.source !== 'carrier' ? (
-                          <span className="rounded bg-surface-sunken px-1.5 py-0.5 text-[11px] font-medium text-ink-muted uppercase">
+                          <span className="rounded bg-surface-sunken px-1.5 py-0.5 text-2xs font-medium text-ink-muted uppercase">
                             {event.source}
                           </span>
                         ) : null}
                         {!event.isCustomerVisible ? (
-                          <span className="rounded bg-surface-sunken px-1.5 py-0.5 text-[11px] font-medium text-ink-muted uppercase">
+                          <span className="rounded bg-surface-sunken px-1.5 py-0.5 text-2xs font-medium text-ink-muted uppercase">
                             internal
                           </span>
                         ) : null}
@@ -252,7 +275,7 @@ export function ShipmentDetailPage() {
                         {event.locationText ? ` · ${event.locationText}` : ''} ·{' '}
                         {formatDateTime(event.eventAt)}
                       </p>
-                      <p className="text-[11px] text-ink-subtle">
+                      <p className="text-2xs text-ink-subtle">
                         received {relativeTime(event.receivedAt)}
                         {event.providerEventId ? ` · provider id ${event.providerEventId}` : ''}
                       </p>
@@ -277,9 +300,7 @@ export function ShipmentDetailPage() {
                 }}
               >
                 {addEvent.error instanceof ApiError ? (
-                  <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-[color:var(--color-danger)]">
-                    {addEvent.error.message}
-                  </p>
+                  <Alert tone="danger">{addEvent.error.message}</Alert>
                 ) : null}
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field label="Event code" required error={eventErrors.eventCode?.[0]} hint="For example departed, delivered, address_issue.">
@@ -331,9 +352,10 @@ export function ShipmentDetailPage() {
                     />
                   )}
                 </Field>
-                <label className="flex items-center gap-2 text-[13px] text-ink">
+                <label className="flex items-center gap-2 text-meta text-ink">
                   <input
                     type="checkbox"
+                    className={checkboxClass}
                     checked={eventForm.isCustomerVisible}
                     onChange={(event) => setEventForm({ ...eventForm, isCustomerVisible: event.target.checked })}
                   />
@@ -356,14 +378,14 @@ export function ShipmentDetailPage() {
                     <div className="min-w-0">
                       <Link
                         to={`/${activeOrganizationId}/exceptions/${exception.id}`}
-                        className="text-[13px] font-medium text-ink underline"
+                        className="text-meta font-medium text-ink underline"
                       >
                         <ExceptionTypeLabel type={exception.type} />
                       </Link>
                       {exception.detail ? (
                         <p className="text-xs text-ink-muted">{exception.detail}</p>
                       ) : null}
-                      <p className="text-[11px] text-ink-subtle">
+                      <p className="text-2xs text-ink-subtle">
                         opened {relativeTime(exception.openedAt)}
                         {exception.resolvedAt ? ` · resolved ${relativeTime(exception.resolvedAt)}` : ''}
                       </p>
@@ -391,7 +413,7 @@ export function ShipmentDetailPage() {
 
         <div className="space-y-4">
           <Card title="Summary">
-            <dl className="space-y-2 text-[13px]">
+            <dl className="space-y-2 text-meta">
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-ink-muted">Derived status</dt>
                 <dd><ShipmentStatusBadge status={shipment.derivedStatus} /></dd>
@@ -433,7 +455,7 @@ export function ShipmentDetailPage() {
           </Card>
 
           <Card title="Customer">
-            <dl className="space-y-2 text-[13px]">
+            <dl className="space-y-2 text-meta">
               <div>
                 <dt className="text-ink-muted">Name</dt>
                 <dd className="text-ink">{shipment.customerName ?? '—'}</dd>
@@ -454,8 +476,8 @@ export function ShipmentDetailPage() {
             {shipment.internalNotes ? (
               <div className="mt-3 rounded-lg border border-line bg-surface-sunken p-3">
                 <p className="text-xs font-medium text-ink-muted">Internal notes</p>
-                <p className="mt-1 text-[13px] text-ink">{shipment.internalNotes}</p>
-                <p className="mt-1 text-[11px] text-ink-subtle">Never shown on a public tracking page.</p>
+                <p className="mt-1 text-meta text-ink">{shipment.internalNotes}</p>
+                <p className="mt-1 text-2xs text-ink-subtle">Never shown on a public tracking page.</p>
               </div>
             ) : null}
           </Card>
@@ -463,7 +485,7 @@ export function ShipmentDetailPage() {
           <Card title="Public tracking link" description="Read-only. Shows only events marked customer-visible.">
             {issuedUrl ? (
               <>
-                <p className="mb-2 rounded-lg border border-line bg-surface-sunken px-3 py-2 text-[13px] text-ink">
+                <p className="mb-2 rounded-lg border border-line bg-surface-sunken px-3 py-2 text-meta text-ink">
                   This is the only time ShipCheck will show the link. Copy it now.
                 </p>
                 <p className="tabular mb-2 break-all text-xs text-ink-muted">{issuedUrl}</p>
@@ -473,7 +495,7 @@ export function ShipmentDetailPage() {
               </>
             ) : shipment.publicLinkActive ? (
               <>
-                <p className="text-[13px] text-ink-muted">
+                <p className="text-meta text-ink-muted">
                   A tracking link is active. ShipCheck stores only a hash of its token, so it
                   cannot show the link again. Rotating issues a new one and immediately
                   invalidates the old one.
@@ -483,7 +505,7 @@ export function ShipmentDetailPage() {
                   size="sm"
                   variant="secondary"
                   loading={rotateLink.isPending}
-                  onClick={() => rotateLink.mutate()}
+                  onClick={() => setConfirmAction('rotate')}
                 >
                   Rotate link
                 </Button>
@@ -492,14 +514,14 @@ export function ShipmentDetailPage() {
                   size="sm"
                   variant="danger"
                   loading={revokeLink.isPending}
-                  onClick={() => revokeLink.mutate()}
+                  onClick={() => setConfirmAction('revoke')}
                 >
                   Revoke
                 </Button>
               </>
             ) : (
               <>
-                <p className="text-[13px] text-ink-muted">
+                <p className="text-meta text-ink-muted">
                   This shipment has no active public link.
                 </p>
                 <Button
@@ -516,6 +538,46 @@ export function ShipmentDetailPage() {
           </Card>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmAction !== null}
+        onClose={() => setConfirmAction(null)}
+        title={
+          confirmAction === 'archive'
+            ? 'Archive this shipment?'
+            : confirmAction === 'rotate'
+              ? 'Replace the tracking link?'
+              : 'Revoke the tracking link?'
+        }
+        summary={
+          confirmAction === 'archive' ? (
+            <p>
+              The shipment is hidden from active lists but its history stays readable. You can still
+              open it from a direct link.
+            </p>
+          ) : confirmAction === 'rotate' ? (
+            <p>
+              A new link is issued and the current link stops working immediately. Anyone using the
+              old link will see that it is unavailable.
+            </p>
+          ) : (
+            <p>
+              The customer-facing tracking link stops working immediately. The tracking history
+              itself is kept.
+            </p>
+          )
+        }
+        confirmLabel={
+          confirmAction === 'archive' ? 'Archive shipment' : confirmAction === 'rotate' ? 'Issue a new link' : 'Revoke link'
+        }
+        tone={confirmAction === 'archive' ? 'primary' : 'danger'}
+        onConfirm={async () => {
+          if (confirmAction === 'archive') archive.mutate(true);
+          else if (confirmAction === 'rotate') rotateLink.mutate();
+          else revokeLink.mutate();
+          setConfirmAction(null);
+        }}
+      />
     </>
   );
 }

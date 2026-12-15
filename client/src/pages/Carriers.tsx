@@ -11,7 +11,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../lib/api';
 import { formatDateTime, relativeTime } from '../lib/format';
 import { usePermission, useSession } from '../lib/session';
+import { useToast } from '../components/Toast';
 import {
+  Alert,
+  Badge,
   Button,
   Card,
   EmptyState,
@@ -19,8 +22,9 @@ import {
   Field,
   Input,
   PageHeader,
+  TableSkeleton,
+  checkboxClass,
 } from '../components/ui';
-import { Badge } from '../components/ui';
 
 interface CarrierStatus {
   carrierCode: string;
@@ -58,8 +62,10 @@ export function CarriersPage() {
   const { activeOrganizationId } = useSession();
   const queryClient = useQueryClient();
   const canManage = usePermission('integration.manage');
+  const toast = useToast();
 
   const [drafts, setDrafts] = useState<Record<string, { apiKey: string; apiSecret: string; enabled: boolean }>>({});
+  const [testResults, setTestResults] = useState<Record<string, { ok: boolean; message: string }>>({});
   const [error, setError] = useState<string | null>(null);
 
   const carriers = useQuery({
@@ -84,6 +90,7 @@ export function CarriersPage() {
     },
     onSuccess: () => {
       setError(null);
+      toast.success('Carrier settings saved.');
       void queryClient.invalidateQueries({ queryKey: ['shipcheck', activeOrganizationId] });
     },
     onError: (cause) => {
@@ -96,8 +103,18 @@ export function CarriersPage() {
       api.post<{ ok: boolean; message: string }>(
         `/${activeOrganizationId}/integrations/carriers/${carrierCode}/test`,
       ),
-    onSuccess: () => {
+    onSuccess: (data, carrierCode) => {
+      setTestResults((current) => ({ ...current, [carrierCode]: data }));
       void queryClient.invalidateQueries({ queryKey: ['shipcheck', activeOrganizationId] });
+    },
+    onError: (cause, carrierCode) => {
+      setTestResults((current) => ({
+        ...current,
+        [carrierCode]: {
+          ok: false,
+          message: cause instanceof ApiError ? cause.message : 'The connection test failed.',
+        },
+      }));
     },
   });
 
@@ -115,6 +132,21 @@ export function CarriersPage() {
     );
   }
 
+  if (carriers.isLoading) {
+    return (
+      <>
+        <PageHeader title="Carriers" />
+        <div className="grid gap-4 lg:grid-cols-2">
+          {[0, 1].map((index) => (
+            <Card key={index}>
+              <TableSkeleton rows={4} columns={2} />
+            </Card>
+          ))}
+        </div>
+      </>
+    );
+  }
+
   const rows = carriers.data?.integrations ?? [];
 
   return (
@@ -125,7 +157,7 @@ export function CarriersPage() {
       />
 
       <Card className="mb-4">
-        <p className="text-[13px] text-ink">
+        <p className="text-meta text-ink">
           <strong>No carrier adapter ships with ShipCheck.</strong> Adding API credentials does not
           start a data feed: there is no code that calls a carrier yet. Until one exists, track
           shipments manually or import them from CSV, and everything you record is labelled with
@@ -134,7 +166,7 @@ export function CarriersPage() {
       </Card>
 
       {error ? (
-        <p role="alert" className="mb-4 text-[13px] text-[color:var(--color-danger)]">{error}</p>
+        <Alert tone="danger" className="mb-4">{error}</Alert>
       ) : null}
 
       {rows.length === 0 ? (
@@ -160,13 +192,13 @@ export function CarriersPage() {
                   </Badge>
                 }
               >
-                <p className="mb-3 rounded-lg border border-line bg-surface-sunken px-3 py-2 text-[13px] text-ink-muted">
+                <p className="mb-3 rounded-lg border border-line bg-surface-sunken px-3 py-2 text-meta text-ink-muted">
                   {carrier.implemented
                     ? 'Adapter available.'
                     : 'Adapter not implemented. Credentials can be stored now and will be used once an adapter ships.'}
                 </p>
 
-                <dl className="space-y-1.5 text-[13px]">
+                <dl className="space-y-1.5 text-meta">
                   <div className="flex justify-between gap-3">
                     <dt className="text-ink-muted">Last check</dt>
                     <dd className="tabular">{formatDateTime(carrier.lastCheckedAt)}</dd>
@@ -186,16 +218,16 @@ export function CarriersPage() {
                 </dl>
 
                 {carrier.lastErrorCode ? (
-                  <p className="mt-2 rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px]">
+                  <Alert tone="danger" className="mt-2">
                     <strong>{carrier.lastErrorCode}</strong>
                     {carrier.lastErrorMessage ? ` — ${carrier.lastErrorMessage}` : ''}
-                  </p>
+                  </Alert>
                 ) : null}
 
                 {carrier.maskedKeys.length > 0 ? (
                   <div className="mt-3">
                     <p className="text-xs font-medium text-ink-muted">Stored credentials</p>
-                    <ul className="mt-1 space-y-0.5 text-[13px]">
+                    <ul className="mt-1 space-y-0.5 text-meta">
                       {carrier.maskedKeys.map((entry) => (
                         <li key={entry.key} className="tabular text-ink-muted">
                           {entry.key}: <span className="text-ink">{entry.masked}</span>
@@ -250,9 +282,10 @@ export function CarriersPage() {
                         )}
                       </Field>
                     </div>
-                    <label className="flex items-center gap-2 text-[13px] text-ink">
+                    <label className="flex items-center gap-2 text-meta text-ink">
                       <input
                         type="checkbox"
+                        className={checkboxClass}
                         checked={draft.enabled}
                         onChange={(event) =>
                           setDrafts({
@@ -264,21 +297,28 @@ export function CarriersPage() {
                       Poll this carrier for new events
                     </label>
                     <div className="flex flex-wrap gap-2">
-                      <Button type="submit" variant="secondary" loading={save.isPending}>
+                      <Button
+                        type="submit"
+                        variant="secondary"
+                        loading={save.isPending && save.variables?.carrierCode === carrier.carrierCode}
+                      >
                         Save settings
                       </Button>
                       <Button
                         type="button"
                         variant="ghost"
-                        loading={test.isPending}
+                        loading={test.isPending && test.variables === carrier.carrierCode}
                         onClick={() => test.mutate(carrier.carrierCode)}
                       >
                         Test connection
                       </Button>
                     </div>
-                    {test.data ? (
-                      <p className="text-[13px] text-ink-muted">
-                        {test.data.ok ? 'Connected.' : 'Not connected.'} {test.data.message}
+                    {testResults[carrier.carrierCode] ? (
+                      <p className="flex items-center gap-2 text-meta text-ink-muted">
+                        <Badge tone={testResults[carrier.carrierCode]!.ok ? 'success' : 'danger'}>
+                          {testResults[carrier.carrierCode]!.ok ? 'Connected' : 'Not connected'}
+                        </Badge>
+                        {testResults[carrier.carrierCode]!.message}
                       </p>
                     ) : null}
                   </form>
@@ -286,8 +326,8 @@ export function CarriersPage() {
 
                 {carrier.setupGuide.length > 0 ? (
                   <details className="mt-3">
-                    <summary className="cursor-pointer text-[13px] font-medium text-ink">Setup notes</summary>
-                    <ul className="mt-1 list-disc pl-5 text-[13px] text-ink-muted">
+                    <summary className="cursor-pointer text-meta font-medium text-ink">Setup notes</summary>
+                    <ul className="mt-1 list-disc pl-5 text-meta text-ink-muted">
                       {carrier.setupGuide.map((line) => (
                         <li key={line}>{line}</li>
                       ))}
@@ -297,8 +337,8 @@ export function CarriersPage() {
 
                 {carrier.limitations.length > 0 ? (
                   <details className="mt-2">
-                    <summary className="cursor-pointer text-[13px] font-medium text-ink">Limitations</summary>
-                    <ul className="mt-1 list-disc pl-5 text-[13px] text-ink-muted">
+                    <summary className="cursor-pointer text-meta font-medium text-ink">Limitations</summary>
+                    <ul className="mt-1 list-disc pl-5 text-meta text-ink-muted">
                       {carrier.limitations.map((line) => (
                         <li key={line}>{line}</li>
                       ))}
@@ -307,7 +347,7 @@ export function CarriersPage() {
                 ) : null}
 
                 {carrier.lastCheckedAt ? (
-                  <p className="mt-2 text-[11px] text-ink-subtle">
+                  <p className="mt-2 text-2xs text-ink-subtle">
                     Checked {relativeTime(carrier.lastCheckedAt)}.
                   </p>
                 ) : null}

@@ -10,7 +10,7 @@ import { useParams } from 'react-router-dom';
 
 import { api } from '../lib/api';
 import { formatDate, formatDateTime } from '../lib/format';
-import { Card, ErrorState } from '../components/ui';
+import { Card, ErrorState, Skeleton } from '../components/ui';
 import { ShipmentStatusBadge } from '../components/patterns';
 
 interface PublicTracking {
@@ -50,16 +50,23 @@ export function PublicTrackingPage() {
 
   return (
     <div className="min-h-screen bg-surface-sunken px-4 py-10">
-      <div className="mx-auto w-full max-w-2xl space-y-4">
+      <main className="mx-auto w-full max-w-2xl space-y-4">
         <header>
-          <p className="text-[13px] font-medium text-ink-muted">Shipment tracking</p>
+          <p className="text-meta font-medium text-ink-muted">Shipment tracking</p>
           <h1 className="text-xl font-semibold text-ink">
             {tracking.data?.sender ?? 'Tracking'}
           </h1>
         </header>
 
         {tracking.isLoading ? (
-          <Card>Loading tracking information…</Card>
+          <Card>
+            <div className="space-y-3" role="status">
+              <span className="sr-only">Loading tracking information…</span>
+              <Skeleton className="h-5 w-1/3" />
+              <Skeleton className="h-4 w-2/3" />
+              <Skeleton className="h-4 w-1/2" />
+            </div>
+          </Card>
         ) : null}
 
         {tracking.isError ? (
@@ -84,14 +91,14 @@ export function PublicTrackingPage() {
                 {tracking.data.shipment.publicReference ? (
                   <div className="text-right">
                     <p className="text-xs text-ink-muted">Your reference</p>
-                    <p className="tabular mt-1 text-[13px] text-ink">
+                    <p className="tabular mt-1 text-meta text-ink">
                       {tracking.data.shipment.publicReference}
                     </p>
                   </div>
                 ) : null}
               </div>
 
-              <dl className="mt-4 grid gap-3 text-[13px] sm:grid-cols-3">
+              <dl className="mt-4 grid gap-3 text-meta sm:grid-cols-3">
                 <div>
                   <dt className="text-ink-muted">Carrier</dt>
                   <dd className="text-ink">{tracking.data.shipment.carrier}</dd>
@@ -107,7 +114,7 @@ export function PublicTrackingPage() {
               </dl>
 
               {tracking.data.shipment.estimatedDeliveryAt && !tracking.data.shipment.deliveredAt ? (
-                <p className="mt-4 rounded-lg border border-line bg-surface-sunken px-3 py-2 text-[13px] text-ink">
+                <p className="mt-4 rounded-lg border border-line bg-surface-sunken px-3 py-2 text-meta text-ink">
                   Estimated delivery:{' '}
                   <strong>{formatDate(tracking.data.shipment.estimatedDeliveryAt)}</strong>
                   <span className="block text-xs text-ink-muted">
@@ -117,7 +124,7 @@ export function PublicTrackingPage() {
               ) : null}
 
               {tracking.data.attention ? (
-                <p className="mt-3 rounded-lg border border-line bg-surface-sunken px-3 py-2 text-[13px] text-ink">
+                <p className="mt-3 rounded-lg border border-line bg-surface-sunken px-3 py-2 text-meta text-ink">
                   {tracking.data.attention}
                 </p>
               ) : null}
@@ -125,7 +132,7 @@ export function PublicTrackingPage() {
 
             <Card title="Tracking history">
               {tracking.data.events.length === 0 ? (
-                <p className="text-[13px] text-ink-muted">No tracking events yet.</p>
+                <p className="text-meta text-ink-muted">No tracking events yet.</p>
               ) : (
                 <ol className="space-y-3">
                   {tracking.data.events.map((event, index) => (
@@ -140,12 +147,12 @@ export function PublicTrackingPage() {
                         ) : null}
                       </div>
                       <div className="min-w-0 flex-1 pb-2">
-                        <p className="text-[13px] font-medium text-ink">{event.description}</p>
+                        <p className="text-meta font-medium text-ink">{event.description}</p>
                         <p className="tabular mt-0.5 text-xs text-ink-muted">
                           {event.locationText ? `${event.locationText} · ` : ''}
                           {formatDateTime(event.occurredAt)}
                         </p>
-                        <p className="text-[11px] text-ink-subtle">{event.source}</p>
+                        <p className="text-2xs text-ink-subtle capitalize">{event.source}</p>
                       </div>
                     </li>
                   ))}
@@ -159,7 +166,7 @@ export function PublicTrackingPage() {
             </p>
           </>
         ) : null}
-      </div>
+      </main>
     </div>
   );
 }

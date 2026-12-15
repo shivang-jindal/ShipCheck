@@ -13,7 +13,18 @@ import { NOTIFICATION_EVENT_TYPES } from '@shipcheck/shared';
 import { api, ApiError } from '../lib/api';
 import { formatDateTime } from '../lib/format';
 import { usePermission, useSession } from '../lib/session';
-import { Badge, Card, EmptyState, ErrorState, Field, PageHeader } from '../components/ui';
+import { useToast } from '../components/Toast';
+import {
+  Alert,
+  Badge,
+  Card,
+  EmptyState,
+  ErrorState,
+  PageHeader,
+  Skeleton,
+  TableSkeleton,
+  checkboxClass,
+} from '../components/ui';
 
 interface NotificationRule {
   eventType: string;
@@ -66,6 +77,7 @@ export function NotificationsPage() {
   const { activeOrganizationId } = useSession();
   const queryClient = useQueryClient();
   const canManage = usePermission('notification.manage');
+  const toast = useToast();
   const [error, setError] = useState<string | null>(null);
 
   const notifications = useQuery({
@@ -79,10 +91,13 @@ export function NotificationsPage() {
       api.patch(`/${activeOrganizationId}/settings/notifications`, { rules }),
     onSuccess: () => {
       setError(null);
+      toast.success('Notification rules saved.');
       void queryClient.invalidateQueries({ queryKey: ['shipcheck', activeOrganizationId] });
     },
     onError: (cause) => {
-      setError(cause instanceof ApiError ? cause.message : 'Could not save the rules.');
+      const message = cause instanceof ApiError ? cause.message : 'Could not save the rules.';
+      setError(message);
+      toast.error(message);
     },
   });
 
@@ -118,19 +133,19 @@ export function NotificationsPage() {
       />
 
       {error ? (
-        <p role="alert" className="mb-4 text-[13px] text-[color:var(--color-danger)]">{error}</p>
+        <Alert tone="danger" className="mb-4">{error}</Alert>
       ) : null}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Email provider" description="What will happen when a rule fires.">
           {data ? (
             <>
-              <p className="text-[13px] text-ink">
+              <p className="text-meta text-ink">
                 <strong>{data.email.provider}</strong>
               </p>
-              <p className="mt-1 text-[13px] text-ink-muted">{data.email.detail}</p>
+              <p className="mt-1 text-meta text-ink-muted">{data.email.detail}</p>
               {!data.email.deliversMessages ? (
-                <p className="mt-2 rounded-lg border border-line bg-surface-sunken px-3 py-2 text-[13px] text-ink-muted">
+                <p className="mt-2 rounded-lg border border-line bg-surface-sunken px-3 py-2 text-meta text-ink-muted">
                   This provider cannot confirm delivery. ShipCheck records a message as
                   <em> sent</em> when the provider accepts it and never claims more than that.
                 </p>
@@ -138,13 +153,19 @@ export function NotificationsPage() {
               <p className="mt-2 text-xs text-ink-subtle">{data.email.setupHint}</p>
             </>
           ) : (
-            <p className="text-[13px] text-ink-muted">Loading…</p>
+            <div className="space-y-2">
+              <Skeleton className="h-4 w-1/3" />
+              <Skeleton className="h-4 w-2/3" />
+              <Skeleton className="h-4 w-1/2" />
+            </div>
           )}
         </Card>
 
         <Card title="Rules" description="One rule per event. Cooldown prevents repeat emails for one shipment.">
-          {!canManage ? (
-            <p className="text-[13px] text-ink-muted">
+          {notifications.isLoading ? (
+            <TableSkeleton rows={3} columns={2} />
+          ) : !canManage ? (
+            <p className="text-meta text-ink-muted">
               Your role cannot change notification rules. Ask an admin for the
               <code className="mx-1">notification.manage</code> permission.
             </p>
@@ -155,16 +176,17 @@ export function NotificationsPage() {
               {rules.map((rule) => (
                 <li key={rule.eventType} className="flex items-center justify-between gap-3 py-2.5">
                   <div>
-                    <p className="text-[13px] font-medium text-ink">
+                    <p className="text-meta font-medium text-ink">
                       {EVENT_LABELS[rule.eventType] ?? rule.eventType}
                     </p>
                     <p className="tabular text-xs text-ink-muted">
                       template {rule.templateId} · cooldown {rule.cooldownMinutes} min
                     </p>
                   </div>
-                  <label className="flex items-center gap-2 text-[13px] text-ink">
+                  <label className="flex items-center gap-2 text-meta text-ink">
                     <input
                       type="checkbox"
+                      className={checkboxClass}
                       checked={rule.enabled}
                       disabled={save.isPending}
                       onChange={() => toggle(rule)}
@@ -188,15 +210,17 @@ export function NotificationsPage() {
         title="Outbox"
         description="The last messages ShipCheck queued. Status is what the provider reported, not a delivery guarantee."
       >
-        {!data || data.outbox.length === 0 ? (
+        {notifications.isLoading ? (
+          <TableSkeleton rows={4} columns={4} />
+        ) : !data || data.outbox.length === 0 ? (
           <EmptyState title="Nothing sent yet" description="No notification has been queued for this workspace." />
         ) : (
           <>
-            <p className="mb-3 rounded-lg border border-line bg-surface-sunken px-3 py-2 text-[13px] text-ink-muted">
+            <p className="mb-3 rounded-lg border border-line bg-surface-sunken px-3 py-2 text-meta text-ink-muted">
               {data.note}
             </p>
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-[13px]">
+              <table className="w-full text-left text-meta">
                 <caption className="sr-only">Recently queued notification messages</caption>
                 <thead>
                   <tr className="border-b border-line text-xs text-ink-muted uppercase">
@@ -227,12 +251,6 @@ export function NotificationsPage() {
             </div>
           </>
         )}
-      </Card>
-
-      <Card className="mt-4" title="Recipients" description="Where notification emails are sent.">
-        <Field label="How recipients are chosen" hint="Configure this in Settings.">
-          {() => <p className="text-[13px] text-ink-muted">Open Settings to manage recipients.</p>}
-        </Field>
       </Card>
     </>
   );
