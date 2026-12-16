@@ -269,7 +269,7 @@ export const importPreviewSchema = z.object({
 });
 
 export const importCommitSchema = importPreviewSchema.extend({
-  confirm: z.literal(true, { errorMap: () => ({ message: 'Confirm the import before committing' }) }),
+  confirm: z.literal(true, { error: 'Confirm the import before committing' }),
 });
 
 /* -------------------------------------------------------------------------- */
