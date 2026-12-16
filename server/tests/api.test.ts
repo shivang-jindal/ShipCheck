@@ -465,3 +465,37 @@ describe('exception triage API', () => {
     expect(response.body.error.code).toBe('VALIDATION_ERROR');
   });
 });
+describe('invitation lifecycle', () => {
+  it('refuses to accept a revoked invitation', async () => {
+    const email = 'revoked-invite@test.local';
+    const password = 'a-very-long-test-password';
+
+    const created = await agentA
+      .post(`/api/v1/${ownerA.organization.id}/members/invitations`)
+      .send({ email, role: 'admin' })
+      .expect(201);
+    const token = String(created.body.invitation.acceptUrl).split('token=')[1];
+
+    const list = await agentA
+      .get(`/api/v1/${ownerA.organization.id}/members/invitations`)
+      .expect(200);
+    const invitation = (list.body.invitations as Array<{ id: string; email: string }>).find(
+      (row) => row.email === email,
+    );
+    expect(invitation).toBeTruthy();
+
+    await agentA
+      .delete(`/api/v1/${ownerA.organization.id}/members/invitations/${invitation!.id}`)
+      .expect(204);
+
+    await request(app)
+      .post('/api/v1/auth/register')
+      .send({ email, password, displayName: 'Revoked Invitee' })
+      .expect(201);
+    const invitee = request.agent(app);
+    await invitee.post('/api/v1/auth/login').send({ email, password }).expect(200);
+
+    const response = await invitee.post('/api/v1/auth/accept-invitation').send({ token });
+    expect(response.status).toBe(400);
+  });
+});
