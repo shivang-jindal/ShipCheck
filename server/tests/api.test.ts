@@ -174,6 +174,57 @@ describe('permissions', () => {
       .send({ email: 'viewer@test.local', password: 'a-very-long-test-password' })
       .expect(401); // the invitation was never accepted, so there is no account
   });
+
+  it('never lets an admin promote anyone (including themselves) to owner', async () => {
+    // The owner invites an admin, who registers, logs in and accepts.
+    const invite = await agentA
+      .post(`/api/v1/${ownerA.organization.id}/members/invitations`)
+      .send({ email: 'admin-a@test.local', role: 'admin' })
+      .expect(201);
+    const token = String(invite.body.invitation.acceptUrl).split('token=')[1];
+
+    await request(app)
+      .post('/api/v1/auth/register')
+      .send({
+        email: 'admin-a@test.local',
+        password: 'a-very-long-test-password',
+        displayName: 'Admin A',
+      })
+      .expect(201);
+
+    const admin = request.agent(app);
+    await admin
+      .post('/api/v1/auth/login')
+      .send({ email: 'admin-a@test.local', password: 'a-very-long-test-password' })
+      .expect(200);
+    await admin.post('/api/v1/auth/accept-invitation').send({ token }).expect(201);
+
+    const members = await admin.get(`/api/v1/${ownerA.organization.id}/members`).expect(200);
+    const me = members.body.members.find((m: { email: string }) => m.email === 'admin-a@test.local');
+    expect(me.role).toBe('admin');
+
+    // Privilege escalation: "owner" is rejected by the request schema even
+    // though the actor has member.manage, and the owner's own role is fixed.
+    const escalate = await admin
+      .patch(`/api/v1/${ownerA.organization.id}/members/${me.id}`)
+      .send({ role: 'owner' });
+    expect(escalate.status).toBe(400);
+    expect(escalate.body.error.code).toBe('VALIDATION_ERROR');
+
+    const owner = members.body.members.find((m: { role: string }) => m.role === 'owner');
+    const demoteOwner = await admin
+      .patch(`/api/v1/${ownerA.organization.id}/members/${owner.id}`)
+      .send({ role: 'member' });
+    expect(demoteOwner.status).toBe(422);
+
+    // A legitimate role change still works.
+    await admin
+      .patch(`/api/v1/${ownerA.organization.id}/members/${me.id}`)
+      .send({ role: 'member' })
+      .expect(200);
+    const after = await admin.get(`/api/v1/${ownerA.organization.id}/members`).expect(200);
+    expect(after.body.members.find((m: { email: string }) => m.email === 'admin-a@test.local').role).toBe('member');
+  });
 });
 
 describe('shipment journey', () => {

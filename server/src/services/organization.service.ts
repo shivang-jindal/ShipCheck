@@ -414,6 +414,11 @@ export class OrganizationService {
         'An organization must always have an owner. Use Transfer ownership instead of changing the owner role.',
       );
     }
+    // Defence in depth: the request schema already refuses "owner", but the
+    // service must not grant it even if a future caller forgets that check.
+    if (input.role === 'owner') {
+      throw unprocessable('Ownership is transferred, not granted. Use Transfer ownership.');
+    }
 
     await this.db
       .update(memberships)
