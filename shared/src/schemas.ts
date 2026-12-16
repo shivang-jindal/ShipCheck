@@ -85,18 +85,17 @@ export const updateOrganizationSchema = z
   })
   .refine((value) => Object.keys(value).length > 0, { message: 'Provide at least one field to update' });
 
-export const createInvitationSchema = z.object({
-  email: emailSchema,
-  role: z.enum(ROLES).refine((role) => role !== 'owner', {
-    message: 'Ownership is transferred separately',
-  }),
+/** A role that member management may assign (ownership is transfer-only). */
+const assignableMemberRole = z.enum(ROLES).refine((role) => role !== 'owner', {
+  message: 'Ownership is transferred separately',
 });
 
-export const changeMemberRoleSchema = z.object({
-  role: z.enum(ROLES).refine((role) => role !== 'owner', {
-    message: 'Ownership is transferred separately',
-  }),
+export const createInvitationSchema = z.object({
+  email: emailSchema,
+  role: assignableMemberRole,
 });
+
+export const changeMemberRoleSchema = z.object({ role: assignableMemberRole });
 
 export const acceptInvitationSchema = z.object({ token: z.string().min(20).max(400) });
 
