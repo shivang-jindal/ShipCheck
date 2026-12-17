@@ -1,180 +1,52 @@
 @import 'tailwindcss';
-
-/*
- * ShipCheck design tokens.
- *
- * One type scale, one spacing rhythm, one restrained accent (amber). Every
- * colour used by the client comes from this file - components never hard-code
- * a hex value. Surfaces and ink flip with the theme; the sidebar rail and the
- * text on the brand accent stay constant because their backgrounds do.
- */
 @theme {
-  --font-sans: 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
-
-  /* Type scale: 11 / 12 / 13 / 14 / 16 / 18 / 24 */
-  --text-2xs: 0.6875rem;
-  --text-2xs--line-height: 1rem;
-  --text-meta: 0.8125rem;
-  --text-meta--line-height: 1.45;
-
-  /* Accent */
-  --color-brand-50: #fff7e6;
-  --color-brand-100: #ffedc2;
-  --color-brand-200: #ffd98a;
-  --color-brand-300: #ffc55a;
-  --color-brand-400: #ffb52e;
-  --color-brand-500: #f59e0b;
-  --color-brand-600: #d97706;
-  --color-brand-700: #b45309;
-  --color-brand-800: #92400e;
-  --color-brand-900: #78350f;
-  /* Text placed on the amber accent. Constant in both themes. */
-  --color-brand-contrast: #1b2535;
-
-  /* Surfaces and ink */
-  --color-surface: #f5f7fa;
-  --color-surface-raised: #ffffff;
-  --color-surface-sunken: #e9edf2;
-  --color-ink: #172033;
-  --color-ink-muted: #526074;
-  --color-ink-subtle: #5f6f84;
-  --color-line: #d9e0e8;
-  --color-line-strong: #b9c5d3;
-
-  /* Feedback */
-  --color-success: #116b32;
-  --color-success-soft: #e7f6ec;
-  --color-warning: #b45309;
-  --color-warning-soft: #fff4d6;
-  --color-danger: #b03630;
-  --color-danger-strong: #b03630;
-  --color-danger-soft: #fcebea;
-  --color-info: #2563a6;
-  --color-info-soft: #e8f1fb;
-
-  /* The navigation rail is dark in both themes. */
-  --color-sidebar: #172033;
-  --color-sidebar-raised: #1f2b40;
-  --color-sidebar-ink: #edf2f7;
-  --color-sidebar-muted: #a9b5c5;
-  --color-sidebar-line: #2b3a4d;
-
-  /* Modal backdrop. Constant in both themes. */
-  --color-scrim: rgb(9 14 24 / 0.5);
-
-  --radius-card: 0.5rem;
-  --shadow-card: 0 1px 2px rgb(23 32 51 / 0.05), 0 8px 20px rgb(23 32 51 / 0.04);
-  --shadow-pop: 0 16px 35px rgb(23 32 51 / 0.18);
+  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-display: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --color-brand-50: #eff6ff; --color-brand-100: #dbeafe; --color-brand-200: #bfdbfe; --color-brand-300: #93c5fd; --color-brand-400: #60a5fa; --color-brand-500: #3b82f6; --color-brand-600: #2563eb; --color-brand-700: #1d4ed8; --color-brand-800: #1e40af; --color-brand-900: #1e3a8a;
+  --color-surface: #F8FAFC; --color-surface-raised: #FFFFFF; --color-surface-sunken: #EDF1F6; --color-ink: #12233F; --color-ink-muted: #54677F; --color-ink-subtle: #516379; --color-line: #D9E2EE; --color-line-strong: #8298B2;
+  --color-success: #0f7350; --color-success-soft: #e7f5ee; --color-warning: #8a5410; --color-warning-soft: #fff4df; --color-danger: #a63f3f; --color-danger-soft: #fbe9e9; --color-info: #33658f; --color-info-soft: #e7f2fa;
+  --color-accent: var(--accent); --color-accent-hover: var(--accent-hover); --color-on-accent: var(--on-accent); --color-on-danger: var(--on-danger); --color-scrim: var(--scrim);
+  --radius-card: .5rem; --shadow-card: 0 1px 2px rgb(18 35 63 / .05), 0 8px 24px rgb(18 35 63 / .06); --shadow-pop: 0 16px 36px rgb(18 35 63 / .16);
 }
-
 @layer base {
   :root {
     color-scheme: light;
-    --focus-ring: var(--color-brand-500);
+    --focus-ring: #1d4ed8;
+    --accent: #2563eb;
+    --accent-hover: #1d4ed8;
+    --on-accent: #fff;
+    --on-danger: #fff;
+    --scrim: rgb(9 17 16 / .45);
   }
-  * {
-    border-color: var(--color-line);
-  }
-  html {
-    -webkit-text-size-adjust: 100%;
-  }
-  body {
-    margin: 0;
-    background: var(--color-surface-sunken);
-    color: var(--color-ink);
-    font-family: var(--font-sans);
-    font-size: 14px;
-    line-height: 1.55;
-    -webkit-font-smoothing: antialiased;
-  }
-  h1,
-  h2,
-  h3,
-  h4 {
-    margin: 0;
-    font-weight: 650;
-    letter-spacing: -0.02em;
-    color: var(--color-ink);
-  }
-  h1 {
-    font-size: 1.5rem;
-    line-height: 1.25;
-  }
-  h2 {
-    font-size: 1.125rem;
-    line-height: 1.4;
-  }
-  h3 {
-    font-size: 0.9375rem;
-    line-height: 1.45;
-  }
-  a {
-    color: var(--color-brand-700);
-    text-underline-offset: 3px;
-  }
-  :focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
-    border-radius: 3px;
-  }
+  * { border-color: var(--color-line); }
+  html { background: var(--color-surface-sunken); }
+  body { margin: 0; background: var(--color-surface-sunken); color: var(--color-ink); font-family: var(--font-sans); font-size: 15px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+  h1, h2, h3, h4 { margin: 0; font-family: var(--font-display); font-weight: 650; letter-spacing: -.02em; color: var(--color-ink); }
+  h1 { font-size: 1.75rem; line-height: 1.2; } h2 { font-size: 1.125rem; line-height: 1.3; } h3 { font-size: .9375rem; line-height: 1.4; }
+  a { color: var(--color-brand-700); text-underline-offset: 3px; }
+  :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  ::selection { background: var(--color-brand-100); color: var(--color-ink); }
 }
-
 @layer components {
-  .card {
-    background: var(--color-surface-raised);
-    border: 1px solid var(--color-line);
-    border-radius: var(--radius-card);
-    box-shadow: var(--shadow-card);
-  }
-  .tabular {
-    font-variant-numeric: tabular-nums;
-  }
-  .skip-link {
-    position: absolute;
-    left: -9999px;
-    top: 0;
-    z-index: 100;
-    padding: 8px 16px;
-    background: var(--color-ink);
-    color: var(--color-surface-raised);
-    border-radius: 0 0 6px 0;
-  }
-  .skip-link:focus {
-    left: 0;
-  }
+  .card { background: var(--color-surface-raised); border: 1px solid var(--color-line); border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
+  .tabular { font-variant-numeric: tabular-nums; }
+  .skip-link { position: absolute; left: -9999px; top: 0; z-index: 100; padding: 8px 16px; background: var(--color-ink); color: var(--color-surface); }
+  .skip-link:focus { left: 0; }
 }
-
 html[data-theme='dark'] {
   color-scheme: dark;
-  --color-surface: #111827;
-  --color-surface-raised: #1b2535;
-  --color-surface-sunken: #0b1220;
-  --color-ink: #edf2f7;
-  --color-ink-muted: #a9b5c5;
-  --color-ink-subtle: #8b98ab;
-  --color-line: #2b3a4d;
-  --color-line-strong: #41536a;
-  --color-brand-50: #3a2a12;
-  --color-brand-100: #574019;
-  --color-brand-700: #fbbf24;
-  --color-brand-800: #fde68a;
-  --color-success: #6ee7a0;
-  --color-success-soft: #0e2b1a;
-  --color-warning: #fbbf24;
-  --color-warning-soft: #3a2a12;
-  --color-danger: #fca5a5;
-  --color-danger-soft: #3a1614;
-  --color-info: #93c5fd;
-  --color-info-soft: #12233a;
+  --color-surface: #0B1220; --color-surface-raised: #142032; --color-surface-sunken: #060B14;
+  --color-ink: #EDF3FC; --color-ink-muted: #9FB0C6; --color-ink-subtle: #8298B2;
+  --color-line: #263A55; --color-line-strong: #8298B2;
+  --color-brand-50: #1e3a8a; --color-brand-100: #1e40af; --color-brand-700: #93c5fd; --color-brand-800: #bfdbfe;
+  --color-success: #6fd3a8; --color-success-soft: #103127; --color-warning: #e3a95c; --color-warning-soft: #3a2a12; --color-danger: #f29a9a; --color-danger-soft: #3a1c1c; --color-info: #8fb8dd; --color-info-soft: #14283a;
+  --focus-ring: #93c5fd;
+  --accent: #60a5fa;
+  --accent-hover: #93c5fd;
+  --on-accent: #1e3a8a;
+  --on-danger: #2a1010;
+  --scrim: rgb(0 0 0 / .65);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / .3), 0 8px 24px rgb(0 0 0 / .28);
+  --shadow-pop: 0 16px 36px rgb(0 0 0 / .5);
 }
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: .001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: .001ms !important;
-    scroll-behavior: auto !important;
-  }
-}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; } }

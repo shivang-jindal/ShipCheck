@@ -1,3 +1,4 @@
+import { LogoMark } from './LogoMark';
 /** AppShell: sidebar, header, organization switcher, profile menu. */
 
 import { useEffect, useRef, useState } from 'react';
@@ -179,7 +180,7 @@ function Brand({ organizationName }: { organizationName: string }) {
   return (
     <div className="flex items-center gap-2 px-4 py-4">
       <span className="flex h-9 w-9 items-center justify-center rounded-md bg-brand-500 text-brand-contrast">
-        <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" aria-hidden="true"><path d="M4 7h10l4 4v6H4zM14 7v4h4M7 17h.01M15 17h.01" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        <LogoMark />
       </span>
       <span className="min-w-0">
         <span className="block truncate text-sm font-bold text-sidebar-ink">SHIPCHECK / OPS</span>
