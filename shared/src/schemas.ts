@@ -92,7 +92,11 @@ export const createInvitationSchema = z.object({
   }),
 });
 
-export const changeMemberRoleSchema = z.object({ role: z.enum(ROLES) });
+export const changeMemberRoleSchema = z.object({
+  role: z.enum(ROLES).refine((role) => role !== 'owner', {
+    message: 'Ownership is transferred separately',
+  }),
+});
 
 export const acceptInvitationSchema = z.object({ token: z.string().min(20).max(400) });
 
