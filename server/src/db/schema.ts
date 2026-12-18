@@ -259,6 +259,11 @@ export const shipmentExceptions = pgTable(
     resolvedAt: timestamp('resolved_at', { withTimezone: true }),
     resolutionReason: text('resolution_reason'),
     detail: text('detail'),
+    /** Root cause tagged by a person; null until someone judges it. */
+    rootCause: text('root_cause'),
+    rootCauseNote: text('root_cause_note'),
+    rootCauseTaggedAt: timestamp('root_cause_tagged_at', { withTimezone: true }),
+    rootCauseTaggedBy: uuid('root_cause_tagged_by'),
     lastEventId: uuid('last_event_id'),
     lastNotifiedAt: timestamp('last_notified_at', { withTimezone: true }),
     reopenCount: integer('reopen_count').notNull().default(0),
@@ -267,6 +272,7 @@ export const shipmentExceptions = pgTable(
   },
   (table) => [
     index('shipment_exceptions_org_status_idx').on(table.organizationId, table.status),
+    index('shipment_exceptions_org_root_cause_idx').on(table.organizationId, table.rootCause),
     index('shipment_exceptions_shipment_idx').on(table.shipmentId),
   ],
 );

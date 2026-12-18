@@ -4,7 +4,12 @@
 
 import { Router, type ErrorRequestHandler, type RequestHandler } from 'express';
 
-import { deliveryReportQuerySchema, idParamSchema } from '@shipcheck/shared';
+import {
+  carrierScorecardQuerySchema,
+  deliveryReportQuerySchema,
+  idParamSchema,
+  rootCauseTrendQuerySchema,
+} from '@shipcheck/shared';
 import { z } from 'zod';
 
 import type { Services } from '../../container.js';
@@ -94,6 +99,34 @@ export function createApiRouter(services: Services): Router {
     validate({ query: deliveryReportQuerySchema }),
     asyncHandler(async (req, res) => {
       res.json(await services.reports.deliveryReport(req.organization!.id, req.query as never));
+    }),
+  );
+
+  organizationScoped.get(
+    '/reports/carrier-scorecards',
+    requirePermission('report.view'),
+    validate({ query: carrierScorecardQuerySchema }),
+    asyncHandler(async (req, res) => {
+      res.json(
+        await services.reports.carrierScorecards(
+          req.organization!.id,
+          req.query as { from?: string; to?: string },
+        ),
+      );
+    }),
+  );
+
+  organizationScoped.get(
+    '/reports/root-cause-trends',
+    requirePermission('report.view'),
+    validate({ query: rootCauseTrendQuerySchema }),
+    asyncHandler(async (req, res) => {
+      res.json(
+        await services.reports.rootCauseTrends(
+          req.organization!.id,
+          req.query as { from?: string; to?: string; bucket: 'week' | 'month' },
+        ),
+      );
     }),
   );
 

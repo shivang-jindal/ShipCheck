@@ -18,6 +18,7 @@ import {
   manualEventSchema,
   resolveExceptionSchema,
   shipmentListQuerySchema,
+  tagRootCauseSchema,
   updateOrganizationSettingsSchema,
   updateNotificationRulesSchema,
   updateShipmentSchema,
@@ -317,6 +318,21 @@ export function exceptionRouter(services: Services): Router {
         req.organization!.id,
         req.principal!.user.id,
         req.params.exceptionId as string,
+      );
+      res.json({ exception });
+    }),
+  );
+
+  router.patch(
+    '/:exceptionId/root-cause',
+    requirePermission('exception.resolve'),
+    validate({ params: exceptionParams, body: tagRootCauseSchema }),
+    asyncHandler(async (req, res) => {
+      const exception = await services.exceptions.tagRootCause(
+        req.organization!.id,
+        req.principal!.user.id,
+        req.params.exceptionId as string,
+        req.body as { rootCause: never; note?: string | null },
       );
       res.json({ exception });
     }),

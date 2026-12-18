@@ -16,6 +16,7 @@ import { todayIso } from '../lib/format';
 import { useSession } from '../lib/session';
 import {
   Alert,
+  Badge,
   Card,
   EmptyState,
   ErrorState,
@@ -336,8 +337,259 @@ export function AnalyticsPage() {
               valueLabel="exceptions"
             />
           </Card>
+
+          <SlaAndCausesSection
+            organizationId={activeOrganizationId ?? ''}
+            from={from}
+            to={to}
+          />
         </div>
       ) : null}
+    </>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Carrier SLA scorecards and root-cause trends                               */
+/* -------------------------------------------------------------------------- */
+
+interface CarrierScorecard {
+  carrierCode: string;
+  carrierName: string;
+  score: number | null;
+  grade: string;
+  confidence: 'insufficient' | 'early' | 'ok';
+  sample: {
+    shipments: number;
+    delivered: number;
+    deliveredWithEta: number;
+    exceptions: number;
+    openExceptions: number;
+  };
+  delivery: { deliveredWithEta: number; onTime: number; late: number; onTimeRate: number | null };
+  response: {
+    averageAckHours: number | null;
+    averageResolveHours: number | null;
+    ackCompliance: number | null;
+    resolveCompliance: number | null;
+    ackBreaches: number;
+    resolveBreaches: number;
+  };
+}
+
+interface ScorecardReport {
+  range: { from: string; to: string };
+  slaTargets: Array<{ severity: string; acknowledgeHours: number; resolveHours: number }>;
+  carriers: CarrierScorecard[];
+  warnings: string[];
+  definitions: Record<string, string>;
+}
+
+interface CauseTrend {
+  rootCause: string;
+  label: string;
+  count: number;
+  sharePercent: number;
+  openCount: number;
+  resolvedCount: number;
+  averageResolutionHours: number | null;
+  previousCount: number;
+  changePercent: number;
+}
+
+interface RootCauseReport {
+  range: { from: string; to: string };
+  previousRange: { from: string; to: string };
+  bucket: 'week' | 'month';
+  totals: {
+    exceptions: number;
+    tagged: number;
+    untagged: number;
+    taggedSharePercent: number;
+    previousExceptions: number;
+    changePercent: number;
+  };
+  causes: CauseTrend[];
+  series: Array<{ bucketStart: string; rootCause: string; count: number }>;
+  warnings: string[];
+}
+
+function SlaAndCausesSection({
+  organizationId,
+  from,
+  to,
+}: {
+  organizationId: string;
+  from: string;
+  to: string;
+}) {
+  const scorecards = useQuery({
+    queryKey: ['shipcheck', organizationId, 'scorecards', from, to],
+    queryFn: () =>
+      api.get<ScorecardReport>(`/${organizationId}/reports/carrier-scorecards?from=${from}&to=${to}`),
+    enabled: Boolean(organizationId),
+  });
+  const trends = useQuery({
+    queryKey: ['shipcheck', organizationId, 'root-causes', from, to],
+    queryFn: () =>
+      api.get<RootCauseReport>(`/${organizationId}/reports/root-cause-trends?from=${from}&to=${to}&bucket=week`),
+    enabled: Boolean(organizationId),
+  });
+
+  const scoreTone = (grade: string) =>
+    grade === 'A' || grade === 'B' ? 'success' : grade === 'C' ? 'warning' : grade === 'n/a' ? 'neutral' : 'danger';
+
+  return (
+    <>
+      <Card
+        title="Carrier SLA scorecards"
+        description="Delivery performance for shipments created in the range and exception response for exceptions opened in it. Small samples are labelled, never ranked."
+      >
+        {scorecards.isLoading ? (
+          <TableSkeleton rows={4} columns={5} />
+        ) : scorecards.isError || !scorecards.data ? (
+          <ErrorState message="Could not load the carrier scorecards." onRetry={() => void scorecards.refetch()} />
+        ) : scorecards.data.carriers.length === 0 ? (
+          <EmptyState
+            title="No carrier activity in this range"
+            description="Shipments or exceptions with a carrier are needed before a scorecard can be built."
+          />
+        ) : (
+          <>
+            <div className="mb-3 flex flex-wrap gap-2 text-xs text-ink-muted">
+              {scorecards.data.slaTargets.map((target) => (
+                <span key={target.severity} className="rounded border border-line px-2 py-1 capitalize">
+                  {target.severity}: ack {target.acknowledgeHours}h · resolve {target.resolveHours}h
+                </span>
+              ))}
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-meta">
+                <caption className="sr-only">Carrier SLA scorecards</caption>
+                <thead>
+                  <tr className="border-b border-line text-xs text-ink-muted uppercase">
+                    <th scope="col" className="py-2 font-semibold">Carrier</th>
+                    <th scope="col" className="py-2 font-semibold">Grade</th>
+                    <th scope="col" className="py-2 text-right font-semibold">On-time</th>
+                    <th scope="col" className="py-2 text-right font-semibold">Ack SLA</th>
+                    <th scope="col" className="py-2 text-right font-semibold">Resolve SLA</th>
+                    <th scope="col" className="py-2 text-right font-semibold">Open exc.</th>
+                    <th scope="col" className="py-2 font-semibold">Sample</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {scorecards.data.carriers.map((row) => (
+                    <tr key={row.carrierCode} className="border-b border-line last:border-0">
+                      <td className="py-2 text-ink">{row.carrierName}</td>
+                      <td className="py-2">
+                        <Badge tone={scoreTone(row.grade)}>
+                          {row.grade}
+                          {row.score !== null ? ` · ${row.score}` : ''}
+                        </Badge>
+                      </td>
+                      <td className="tabular py-2 text-right">
+                        {row.delivery.onTimeRate === null ? 'No sample' : `${row.delivery.onTimeRate}%`}
+                        <span className="ml-1 text-xs text-ink-subtle">({row.delivery.deliveredWithEta})</span>
+                      </td>
+                      <td className="tabular py-2 text-right">
+                        {row.response.ackCompliance === null ? 'No sample' : `${row.response.ackCompliance}%`}
+                        {row.response.ackBreaches > 0 ? (
+                          <span className="ml-1 text-xs text-danger">{row.response.ackBreaches} breach</span>
+                        ) : null}
+                      </td>
+                      <td className="tabular py-2 text-right">
+                        {row.response.resolveCompliance === null ? 'No sample' : `${row.response.resolveCompliance}%`}
+                      </td>
+                      <td className="tabular py-2 text-right">{row.sample.openExceptions}</td>
+                      <td className="py-2 text-xs">
+                        {row.confidence === 'insufficient' ? (
+                          <Badge tone="warning">Too few rows to judge</Badge>
+                        ) : row.confidence === 'early' ? (
+                          <Badge tone="info">Early sample</Badge>
+                        ) : (
+                          <span className="text-ink-subtle">
+                            {row.sample.shipments} shipments · {row.sample.exceptions} exceptions
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <ul className="mt-3 list-disc space-y-1 pl-5 text-xs text-ink-muted">
+              {scorecards.data.warnings.map((warning) => (
+                <li key={warning}>{warning}</li>
+              ))}
+            </ul>
+          </>
+        )}
+      </Card>
+
+      <Card
+        title="Root-cause trends"
+        description="Counts of exceptions opened in the range by the root cause a person assigned, compared with the previous period of the same length."
+      >
+        {trends.isLoading ? (
+          <TableSkeleton rows={4} columns={4} />
+        ) : trends.isError || !trends.data ? (
+          <ErrorState message="Could not load the root-cause trends." onRetry={() => void trends.refetch()} />
+        ) : trends.data.totals.exceptions === 0 ? (
+          <EmptyState
+            title="No exceptions in this range"
+            description="Nothing was opened, so there is nothing to group by cause."
+          />
+        ) : (
+          <>
+            <div className="mb-3 flex flex-wrap gap-2 text-xs">
+              <Badge tone="neutral">{trends.data.totals.exceptions} exception(s)</Badge>
+              <Badge tone="info">{trends.data.totals.taggedSharePercent}% tagged</Badge>
+              <Badge tone="warning">{trends.data.totals.untagged} untagged</Badge>
+              <Badge tone={trends.data.totals.changePercent > 0 ? 'danger' : 'success'}>
+                {trends.data.totals.changePercent > 0 ? '+' : ''}
+                {trends.data.totals.changePercent}% vs {trends.data.previousRange.from} to {trends.data.previousRange.to}
+              </Badge>
+            </div>
+            <ul className="space-y-2">
+              {trends.data.causes.map((cause) => (
+                <li key={cause.rootCause}>
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 text-meta">
+                    <span className="text-ink">
+                      {cause.label}
+                      {cause.openCount > 0 ? (
+                        <span className="ml-2 text-xs text-ink-subtle">{cause.openCount} open</span>
+                      ) : null}
+                    </span>
+                    <span className="tabular text-ink-muted">
+                      {cause.count} ({cause.sharePercent}%)
+                      {cause.averageResolutionHours !== null ? (
+                        <span className="ml-2 text-xs text-ink-subtle">avg {cause.averageResolutionHours}h</span>
+                      ) : null}
+                      {cause.previousCount > 0 ? (
+                        <span className={`ml-2 text-xs ${cause.changePercent > 0 ? 'text-danger' : 'text-success'}`}>
+                          {cause.changePercent > 0 ? '+' : ''}
+                          {cause.changePercent}%
+                        </span>
+                      ) : null}
+                    </span>
+                  </div>
+                  <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-surface-sunken" aria-hidden="true">
+                    <div
+                      className={`h-full rounded-full ${cause.rootCause === 'untagged' ? 'bg-ink-subtle' : 'bg-brand-500'}`}
+                      style={{ width: `${Math.max(1, cause.sharePercent)}%` }}
+                    />
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <ul className="mt-3 list-disc space-y-1 pl-5 text-xs text-ink-muted">
+              {trends.data.warnings.map((warning) => (
+                <li key={warning}>{warning}</li>
+              ))}
+            </ul>
+          </>
+        )}
+      </Card>
     </>
   );
 }

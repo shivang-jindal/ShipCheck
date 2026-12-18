@@ -155,6 +155,50 @@ export const EXCEPTION_SEVERITY_LABELS: Record<ExceptionSeverity, string> = {
   critical: 'Critical',
 };
 
+/**
+ * Service-level targets per exception severity: how quickly an exception
+ * should be acknowledged and resolved. They are operational targets, not
+ * contractual promises, and every scorecard shows them explicitly.
+ */
+export const EXCEPTION_SLA_TARGETS: Record<
+  ExceptionSeverity,
+  { acknowledgeHours: number; resolveHours: number }
+> = {
+  critical: { acknowledgeHours: 2, resolveHours: 24 },
+  high: { acknowledgeHours: 4, resolveHours: 48 },
+  medium: { acknowledgeHours: 12, resolveHours: 96 },
+  low: { acknowledgeHours: 24, resolveHours: 168 },
+};
+
+/**
+ * Root causes a person tags an exception with. A tag is a human judgement
+ * recorded with who set it and when - never inferred from the carrier text.
+ */
+export const EXCEPTION_ROOT_CAUSES = [
+  'carrier_delay',
+  'weather',
+  'address_issue',
+  'customs',
+  'lost_package',
+  'damaged',
+  'customer_unavailable',
+  'wrong_eta',
+  'other',
+] as const;
+export type ExceptionRootCause = (typeof EXCEPTION_ROOT_CAUSES)[number];
+
+export const EXCEPTION_ROOT_CAUSE_LABELS: Record<ExceptionRootCause, string> = {
+  carrier_delay: 'Carrier delay',
+  weather: 'Weather',
+  address_issue: 'Address problem',
+  customs: 'Customs hold',
+  lost_package: 'Lost package',
+  damaged: 'Damaged package',
+  customer_unavailable: 'Customer unavailable',
+  wrong_eta: 'Wrong ETA',
+  other: 'Other',
+};
+
 export const EXCEPTION_STATUSES = ['open', 'acknowledged', 'resolved', 'dismissed'] as const;
 export type ExceptionStatus = (typeof EXCEPTION_STATUSES)[number];
 

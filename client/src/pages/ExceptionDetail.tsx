@@ -4,7 +4,11 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
-import { COMMENT_VISIBILITIES } from '@shipcheck/shared';
+import {
+  COMMENT_VISIBILITIES,
+  EXCEPTION_ROOT_CAUSE_LABELS,
+  EXCEPTION_ROOT_CAUSES,
+} from '@shipcheck/shared';
 
 import { api, ApiError } from '../lib/api';
 import { formatDateTime, relativeTime } from '../lib/format';
@@ -16,6 +20,7 @@ import {
   Card,
   ErrorState,
   Field,
+  Input,
   PageHeader,
   Select,
   TableSkeleton,
@@ -47,6 +52,9 @@ interface ExceptionDetail {
     acknowledgedAt: string | null;
     resolvedAt: string | null;
     resolutionReason: string | null;
+    rootCause: string | null;
+    rootCauseNote: string | null;
+    rootCauseTaggedAt: string | null;
     lastNotifiedAt: string | null;
     shipmentStatus: string;
     lastEventAt: string | null;
@@ -234,6 +242,12 @@ export function ExceptionDetailPage() {
               </p>
             ) : null}
           </Card>
+
+          <RootCauseCard
+            organizationId={activeOrganizationId ?? ''}
+            exception={exception}
+            canEdit={canResolve}
+          />
 
           {isOpen ? (
             <Card title="Resolve" description="Record what you did. The reason is kept with the exception permanently.">
@@ -462,5 +476,104 @@ export function ExceptionDetailPage() {
         </div>
       </div>
     </>
+  );
+}
+
+/**
+ * Root-cause tagging.
+ *
+ * The tag is a human judgement, so the card shows who set the current one and
+ * when. It is never pre-filled from the carrier's text.
+ */
+function RootCauseCard({
+  organizationId,
+  exception,
+  canEdit,
+}: {
+  organizationId: string;
+  exception: ExceptionDetail['exception'];
+  canEdit: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [rootCause, setRootCause] = useState(exception.rootCause ?? '');
+  const [note, setNote] = useState(exception.rootCauseNote ?? '');
+
+  const save = useMutation({
+    mutationFn: () =>
+      api.patch(`/${organizationId}/exceptions/${exception.id}/root-cause`, {
+        rootCause,
+        note: note.trim() ? note.trim() : null,
+      }),
+    onSuccess: () => {
+      toast.success('Root cause saved.');
+      void queryClient.invalidateQueries({ queryKey: ['shipcheck', organizationId] });
+    },
+    onError: (cause) =>
+      toast.error(cause instanceof ApiError ? cause.message : 'Could not save the root cause.'),
+  });
+
+  return (
+    <Card
+      title="Root cause"
+      description="Your judgement, recorded with your name and the time. ShipCheck never infers it from carrier text."
+    >
+      {exception.rootCause ? (
+        <p className="mb-3 text-meta text-ink">
+          Currently tagged{' '}
+          <strong>
+            {EXCEPTION_ROOT_CAUSE_LABELS[
+              exception.rootCause as keyof typeof EXCEPTION_ROOT_CAUSE_LABELS
+            ] ?? exception.rootCause}
+          </strong>
+          {exception.rootCauseTaggedAt ? ` on ${formatDateTime(exception.rootCauseTaggedAt)}` : ''}
+          {exception.rootCauseNote ? `: ${exception.rootCauseNote}` : ''}
+        </p>
+      ) : (
+        <p className="mb-3 text-meta text-ink-muted">Not tagged yet.</p>
+      )}
+      <div className="flex flex-wrap items-end gap-3">
+        <Field label="Root cause">
+          {({ id }) => (
+            <Select
+              id={id}
+              value={rootCause}
+              disabled={!canEdit || save.isPending}
+              onChange={(event) => setRootCause(event.target.value)}
+            >
+              <option value="">Choose a cause…</option>
+              {EXCEPTION_ROOT_CAUSES.map((cause) => (
+                <option key={cause} value={cause}>
+                  {EXCEPTION_ROOT_CAUSE_LABELS[cause]}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label="Note" hint="Optional context for the next person.">
+          {({ id }) => (
+            <Input
+              id={id}
+              value={note}
+              maxLength={500}
+              disabled={!canEdit || save.isPending}
+              onChange={(event) => setNote(event.target.value)}
+            />
+          )}
+        </Field>
+        <Button
+          variant="secondary"
+          className="mb-0.5"
+          disabled={!canEdit || !rootCause}
+          loading={save.isPending}
+          onClick={() => save.mutate()}
+        >
+          Save tag
+        </Button>
+      </div>
+      {!canEdit ? (
+        <p className="mt-2 text-xs text-ink-subtle">Your role can read but not change the root cause.</p>
+      ) : null}
+    </Card>
   );
 }

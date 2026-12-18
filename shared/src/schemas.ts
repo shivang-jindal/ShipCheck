@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   CARRIER_CATALOGUE,
   DEFAULT_PAGE_SIZE,
+  EXCEPTION_ROOT_CAUSES,
   EXCEPTION_SEVERITIES,
   EXCEPTION_TYPES,
   MAX_PAGE_SIZE,
@@ -224,6 +225,11 @@ export const resolveExceptionSchema = z.object({
   reason: z.string().trim().min(3, 'Give a reason').max(500),
 });
 
+export const tagRootCauseSchema = z.object({
+  rootCause: z.enum(EXCEPTION_ROOT_CAUSES),
+  note: z.string().trim().max(500).nullable().optional(),
+});
+
 /**
  * One action applied to many exceptions at once.
  *
@@ -301,6 +307,17 @@ export const deliveryReportQuerySchema = z.object({
   from: isoDate.optional(),
   to: isoDate.optional(),
   carrierCode: z.string().trim().max(32).optional(),
+});
+
+export const carrierScorecardQuerySchema = z.object({
+  from: isoDate.optional(),
+  to: isoDate.optional(),
+});
+
+export const rootCauseTrendQuerySchema = z.object({
+  from: isoDate.optional(),
+  to: isoDate.optional(),
+  bucket: z.enum(['week', 'month']).default('week'),
 });
 
 export const exportShipmentsSchema = z.object({

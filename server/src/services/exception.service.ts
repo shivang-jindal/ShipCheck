@@ -17,6 +17,7 @@ import {
   EXCEPTION_TYPE_LABELS,
   type BulkExceptionResult,
   type ExceptionQueueSummary,
+  type ExceptionRootCause,
   type ExceptionSeverity,
   type ExceptionType,
   type Paginated,
@@ -175,6 +176,10 @@ export class ExceptionService {
         acknowledgedAt: shipmentExceptions.acknowledgedAt,
         resolvedAt: shipmentExceptions.resolvedAt,
         resolutionReason: shipmentExceptions.resolutionReason,
+        rootCause: shipmentExceptions.rootCause,
+        rootCauseNote: shipmentExceptions.rootCauseNote,
+        rootCauseTaggedAt: shipmentExceptions.rootCauseTaggedAt,
+        rootCauseTaggedBy: shipmentExceptions.rootCauseTaggedBy,
         lastNotifiedAt: shipmentExceptions.lastNotifiedAt,
         reopenCount: shipmentExceptions.reopenCount,
         trackingNumber: shipments.trackingNumber,
@@ -219,6 +224,7 @@ export class ExceptionService {
         openedAt: exception.openedAt.toISOString(),
         acknowledgedAt: exception.acknowledgedAt?.toISOString() ?? null,
         resolvedAt: exception.resolvedAt?.toISOString() ?? null,
+        rootCauseTaggedAt: exception.rootCauseTaggedAt?.toISOString() ?? null,
         lastNotifiedAt: exception.lastNotifiedAt?.toISOString() ?? null,
         lastEventAt: exception.lastEventAt?.toISOString() ?? null,
       },
@@ -460,6 +466,52 @@ export class ExceptionService {
       entityType: 'exception',
       entityId: exceptionId,
       metadata: { reason: input.reason, previousStatus: exception.status },
+    });
+    return updated[0]!;
+  }
+
+  /**
+   * Record a human root-cause judgement on an exception.
+   *
+   * The tag is never inferred from carrier text: it stores who judged it and
+   * when, so a trend can be read as people's analysis rather than as carrier
+   * data. Re-tagging replaces the previous judgement and is audited.
+   */
+  async tagRootCause(
+    organizationId: string,
+    actorUserId: string,
+    exceptionId: string,
+    input: { rootCause: ExceptionRootCause; note?: string | null },
+  ) {
+    const exception = await this.get(organizationId, exceptionId);
+    const note = input.note?.trim() ? input.note.trim() : null;
+    const updated = await this.db
+      .update(shipmentExceptions)
+      .set({
+        rootCause: input.rootCause,
+        rootCauseNote: note,
+        rootCauseTaggedAt: new Date(),
+        rootCauseTaggedBy: actorUserId,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(shipmentExceptions.id, exceptionId),
+          eq(shipmentExceptions.organizationId, organizationId),
+        ),
+      )
+      .returning();
+
+    await this.audit.record({
+      organizationId,
+      actorUserId,
+      action: 'exception.root_cause_tagged',
+      entityType: 'exception',
+      entityId: exceptionId,
+      metadata: {
+        rootCause: input.rootCause,
+        previousRootCause: exception.rootCause,
+      },
     });
     return updated[0]!;
   }

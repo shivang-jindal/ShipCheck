@@ -15,6 +15,13 @@
       "when": 1792380400924,
       "tag": "0001_mighty_doorman",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797616171601,
+      "tag": "0002_swift_sandman",
+      "breakpoints": true
     }
   ]
 }

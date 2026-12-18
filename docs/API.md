@@ -794,6 +794,19 @@ Returns `{ comment }`. Audited as `exception.commented` with the visibility.
 A `customer` comment is **not** sent to anybody — there is no delivery path for
 it in this release.
 
+### `PATCH /exceptions/:exceptionId/root-cause`
+
+| Field | Type | Rules |
+| --- | --- | --- |
+| `rootCause` | enum | One of `carrier_delay`, `weather`, `address_issue`, `customs`, `lost_package`, `damaged`, `customer_unavailable`, `wrong_eta`, `other` |
+| `note` | string \| null | Optional, ≤ 500 characters |
+
+A root cause is a **person's judgement**, stored with `rootCauseTaggedBy` and
+`rootCauseTaggedAt`. ShipCheck never infers it from carrier text. Re-tagging
+replaces the previous judgement. Returns `{ exception }`; audited as
+`exception.root_cause_tagged` with the previous and new cause. Requires
+`exception.resolve`.
+
 ### `POST /exceptions/:exceptionId/resolve`
 
 | Field | Type | Rules |
@@ -1113,6 +1126,43 @@ estimate. `atRisk` lists open, non-archived shipments whose estimate is in the
 past, oldest first, capped at 10; `atRiskCount` is the full count. Both are
 restricted to the selected date window and carrier, like every other figure.
 `averageDelayHours` averages only late deliveries.
+
+### `GET /reports/carrier-scorecards`
+
+Query: `from`, `to` (`YYYY-MM-DD`, optional; default the last 30 days).
+Permission `report.view`.
+
+Per carrier: delivery performance for shipments **created** in the range
+(`deliveredWithEta`, `onTime`, `late`, `onTimeRate`) and exception response for
+exceptions **opened** in it (`averageAckHours`, `averageResolveHours`,
+`ackCompliance`, `resolveCompliance`, breach counts). Acknowledge/resolve
+targets per severity are returned in `slaTargets`:
+
+| Severity | Acknowledge | Resolve |
+| --- | --- | --- |
+| critical | 2h | 24h |
+| high | 4h | 48h |
+| medium | 12h | 96h |
+| low | 24h | 168h |
+
+`score` (0–100) weights on-time delivery 50%, acknowledge compliance 25% and
+resolve compliance 25%, re-normalised over whichever components have data;
+`grade` is A/B/C/D/F. `confidence` is `insufficient` below 5 measured rows,
+`early` below 20 shipments and 10 exceptions, otherwise `ok`. Carriers marked
+`insufficient` are listed last and never ranked. `warnings` and `definitions`
+ship with the numbers and are displayed verbatim.
+
+### `GET /reports/root-cause-trends`
+
+Query: `from`, `to` (default the last 90 days), `bucket` = `week` | `month`.
+Permission `report.view`.
+
+Groups exceptions opened in the range by their human-assigned root cause:
+`causes[]` carries `count`, `sharePercent`, `openCount`, `resolvedCount`,
+`averageResolutionHours`, `previousCount` and `changePercent` against the
+previous period of the same length. `series[]` is the per-bucket count per
+cause, and `totals` reports the tagged share and the overall change. Untagged
+exceptions are their own `untagged` row - never guessed into a cause.
 
 ---
 
