@@ -21,7 +21,8 @@
 - **Root-Cause Tagging**: Human-assigned causes on exceptions, with trends against the previous period
 - **ETA Analytics**: On-time rate, late-delivery delay and open shipments past their estimate
 - **Webhooks**: HMAC-verified ingest from carriers
-- **Imports**: CSV/JSON bulk import with deduplication
+- **Imports**: CSV bulk import with preview, per-row errors and deduplication
+- **Exports**: Formula-safe CSV for shipments, events and exceptions; the shipments export follows the list filters
 - **Public Pages**: Branded tracking pages for customers
 - **Configurable**: Webhook signatures, notification channels, retention
 
@@ -120,7 +121,7 @@ server (`npm run db:seed && npm run dev`).
 | `npm run dev` | Start dev servers (client + server) |
 | `npm run build` | Production build |
 | `npm run verify` | Typecheck + Lint + Test + Build |
-| `npm test` | Unit/integration tests (61 passing) |
+| `npm test` | Unit/integration tests (68 passing) |
 | `npm run db:generate` | Generate Drizzle migrations |
 | `npm run db:migrate` | Run migrations |
 

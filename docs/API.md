@@ -837,7 +837,7 @@ Returns `{ exception }`. Audited as `exception.resolved` or
 | --- | --- | --- |
 | `filename` | string | 1–200 characters |
 | `content` | string | 1 – 5 242 880 characters (5 MB) |
-| `mapping` | `Record<string, string>` | Optional, defaults `{}`. Maps a ShipCheck column name to a header in the file |
+| `mapping` | `Record<string, string>` | Optional, defaults `{}`. Maps a ShipCheck column name to a header in the file (`{ "customer_email": "Client Email" }`) |
 
 Response: `ImportPreview` — see [PRODUCT_SPEC.md §6.4](PRODUCT_SPEC.md).
 
@@ -874,9 +874,6 @@ creates one shipment per valid row.
 *"Every valid row was imported."* when nothing failed.
 
 `422` when every row is invalid.
-
-> The web client does not send `confirm`, so the commit button returns `400`.
-> See [IMPLEMENTATION_STATUS.md §5](IMPLEMENTATION_STATUS.md).
 
 ### `GET /imports`
 
@@ -1046,7 +1043,7 @@ Upserts the settings row (`ON CONFLICT (organization_id) DO UPDATE`). Returns
 
 | Method | Path | Permission | Body |
 | --- | --- | --- | --- |
-| `POST` | `/shipments` | `report.export` | `{ "includeCustomerEmail"?: boolean }` (default `false`) |
+| `POST` | `/shipments` | `report.export` | `{ "includeCustomerEmail"?: boolean, "filters"?: ShipmentFilters }` (defaults `false`, no filters) |
 | `POST` | `/events` | `report.export` | none |
 | `POST` | `/exceptions` | `report.export` | none |
 
@@ -1062,12 +1059,16 @@ Only `/shipments` also sets `X-Row-Count`.
 
 `carrier` in the shipments export is the **display name**, not the code.
 
-Exports cover the whole tenant; they are not filtered. `customer_email` is
+`POST /shipments` optionally accepts the same `filters` as the shipment list
+(`q`, `status`, `carrierCode`, `destinationCountry`, `hasException`, `from`,
+`to`): the export then covers exactly the rows the list would show, using the
+same filter builder, with archived shipments excluded. Without `filters` the
+export covers the whole tenant, archived shipments included. `customer_email` is
 omitted entirely unless `includeCustomerEmail` is explicitly `true`, and the
 inclusion is recorded in the audit event. Every cell is formula-escaped.
 
 Each export writes `export.generated` with the dataset, row count and (for
-shipments) the email-inclusion flag.
+shipments) the email-inclusion and filtered flags.
 
 ---
 
