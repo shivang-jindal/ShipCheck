@@ -58,6 +58,51 @@ export interface ShipmentListQuery {
   order: 'asc' | 'desc';
 }
 
+export interface ShipmentFilterQuery {
+  q?: string;
+  status?: string;
+  carrierCode?: string;
+  destinationCountry?: string;
+  hasException?: boolean;
+  from?: string;
+  to?: string;
+}
+
+/**
+ * The ONE place the shipment list filters are defined, shared by the list
+ * endpoint and the CSV export so "what you see" and "what you export" can
+ * never drift apart.
+ */
+export function shipmentFilters(organizationId: string, query: ShipmentFilterQuery) {
+  const filters = [eq(shipments.organizationId, organizationId), isNull(shipments.archivedAt)];
+  if (query.status && query.status !== 'all') filters.push(eq(shipments.status, query.status));
+  if (query.carrierCode) filters.push(eq(shipments.carrierCode, query.carrierCode));
+  if (query.destinationCountry) filters.push(eq(shipments.destinationCountry, query.destinationCountry));
+  if (query.from) filters.push(gte(shipments.createdAt, new Date(`${query.from}T00:00:00.000Z`)));
+  if (query.to) filters.push(lte(shipments.createdAt, new Date(`${query.to}T23:59:59.999Z`)));
+  if (query.q) {
+    const needle = `%${query.q.replace(/[%_]/g, (match) => `\\${match}`)}%`;
+    filters.push(
+      or(
+        ilike(shipments.trackingNumber, needle),
+        ilike(shipments.orderReference, needle),
+        ilike(shipments.publicReference, needle),
+        ilike(shipments.customerName, needle),
+      )!,
+    );
+  }
+  if (query.hasException) {
+    filters.push(
+      sql`exists (
+        select 1 from shipment_exceptions e
+         where e.shipment_id = shipments.id
+           and e.status in ('open','acknowledged')
+      )`,
+    );
+  }
+  return and(...filters);
+}
+
 export class ShipmentService {
   constructor(
     private readonly db: AppDatabase,
@@ -69,34 +114,7 @@ export class ShipmentService {
   /* ---------------------------------------------------------------------- */
 
   async list(organizationId: string, query: ShipmentListQuery): Promise<Paginated<ShipmentListItem>> {
-    const filters = [eq(shipments.organizationId, organizationId), isNull(shipments.archivedAt)];
-    if (query.status !== 'all') filters.push(eq(shipments.status, query.status));
-    if (query.carrierCode) filters.push(eq(shipments.carrierCode, query.carrierCode));
-    if (query.destinationCountry) filters.push(eq(shipments.destinationCountry, query.destinationCountry));
-    if (query.from) filters.push(gte(shipments.createdAt, new Date(`${query.from}T00:00:00.000Z`)));
-    if (query.to) filters.push(lte(shipments.createdAt, new Date(`${query.to}T23:59:59.999Z`)));
-    if (query.q) {
-      const needle = `%${query.q.replace(/[%_]/g, (match) => `\\${match}`)}%`;
-      filters.push(
-        or(
-          ilike(shipments.trackingNumber, needle),
-          ilike(shipments.orderReference, needle),
-          ilike(shipments.publicReference, needle),
-          ilike(shipments.customerName, needle),
-        )!,
-      );
-    }
-    if (query.hasException) {
-      filters.push(
-        sql`exists (
-          select 1 from shipment_exceptions e
-           where e.shipment_id = shipments.id
-             and e.status in ('open','acknowledged')
-        )`,
-      );
-    }
-
-    const where = and(...filters);
+    const where = shipmentFilters(organizationId, query);
     const orderColumn =
       query.sort === 'tracking_number'
         ? shipments.trackingNumber

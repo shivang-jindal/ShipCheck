@@ -567,10 +567,23 @@ export function exportRouter(services: Services): Router {
     requirePermission('report.export'),
     validate({ body: exportShipmentsSchema }),
     asyncHandler(async (req, res) => {
+      const body = req.body as {
+        includeCustomerEmail: boolean;
+        filters?: {
+          q?: string;
+          status?: string;
+          carrierCode?: string;
+          destinationCountry?: string;
+          hasException?: boolean;
+          from?: string;
+          to?: string;
+        };
+      };
       const result = await services.exports.shipmentsCsv({
         organizationId: req.organization!.id,
         actorUserId: req.principal!.user.id,
-        includeCustomerEmail: (req.body as { includeCustomerEmail: boolean }).includeCustomerEmail,
+        includeCustomerEmail: body.includeCustomerEmail,
+        ...(body.filters ? { filters: body.filters } : {}),
         requestId: req.requestId,
       });
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');

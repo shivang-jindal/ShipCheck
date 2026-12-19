@@ -91,7 +91,6 @@ export function ShipmentsPage() {
         ),
     },
   ];
-
   return (
     <>
       <PageHeader
@@ -115,13 +114,21 @@ export function ShipmentsPage() {
                   setExportError(null);
                   setExporting(true);
                   try {
-                    // The export always covers the whole workspace, not the
-                    // current filters; customer email is opt-in.
+                    // The export covers exactly the rows on screen: the same
+                    // filters are sent to the server, which shares its filter
+                    // builder with the list endpoint. Customer email is opt-in.
                     await apiDownload(
                       `/${activeOrganizationId}/exports/shipments`,
                       'shipcheck-shipments.csv',
                       'POST',
-                      { includeCustomerEmail: false },
+                      {
+                        includeCustomerEmail: false,
+                        filters: {
+                          status,
+                          ...(carrierCode ? { carrierCode } : {}),
+                          ...(search ? { q: search } : {}),
+                        },
+                      },
                     );
                   } catch (error) {
                     setExportError(error instanceof ApiError ? error.message : 'Export failed.');
@@ -130,7 +137,7 @@ export function ShipmentsPage() {
                   }
                 }}
               >
-                Export all shipments
+                Export matching shipments
               </Button>
             ) : null}
           </>

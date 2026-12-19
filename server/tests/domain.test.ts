@@ -449,6 +449,80 @@ describe('estimated delivery performance (C3.9)', () => {
   });
 });
 
+describe('filtered CSV export', () => {
+  it('exports exactly the rows the list filters select, and everything without filters', async () => {
+    const { organization, user } = await seedTenant(context, {
+      email: 'exportfilters@test.local',
+      organizationName: 'Export Filters Co',
+    });
+
+    const a = await context.services.shipments.create(
+      organization.id,
+      user.id,
+      shipmentInput({ trackingNumber: 'FILTER-A' }),
+    );
+    await context.services.shipments.appendEvent(organization.id, a.shipment.id, {
+      source: 'carrier',
+      eventCode: 'in_transit',
+      description: 'Moving',
+      eventAt: new Date('2026-05-01T09:00:00.000Z'),
+      providerEventId: 'filter-a',
+    });
+    await context.services.shipments.create(
+      organization.id,
+      user.id,
+      shipmentInput({ trackingNumber: 'FILTER-B' }),
+    );
+    const c = await context.services.shipments.create(
+      organization.id,
+      user.id,
+      shipmentInput({ trackingNumber: 'FILTER-C', carrierCode: 'ups' }),
+    );
+    await context.services.shipments.appendEvent(organization.id, c.shipment.id, {
+      source: 'carrier',
+      eventCode: 'in_transit',
+      description: 'Moving',
+      eventAt: new Date('2026-05-02T09:00:00.000Z'),
+      providerEventId: 'filter-c',
+    });
+
+    const trackingNumbers = (csv: string) =>
+      parseCsv(csv).rows.map((row) => row[0]).sort();
+
+    const byStatus = await context.services.exports.shipmentsCsv({
+      organizationId: organization.id,
+      actorUserId: user.id,
+      includeCustomerEmail: false,
+      filters: { status: 'in_transit' },
+    });
+    expect(trackingNumbers(byStatus.csv)).toEqual(['FILTER-A', 'FILTER-C']);
+
+    const byCarrier = await context.services.exports.shipmentsCsv({
+      organizationId: organization.id,
+      actorUserId: user.id,
+      includeCustomerEmail: false,
+      filters: { status: 'all', carrierCode: 'ups' },
+    });
+    expect(trackingNumbers(byCarrier.csv)).toEqual(['FILTER-C']);
+
+    const bySearch = await context.services.exports.shipmentsCsv({
+      organizationId: organization.id,
+      actorUserId: user.id,
+      includeCustomerEmail: false,
+      filters: { status: 'all', q: 'FILTER-B' },
+    });
+    expect(trackingNumbers(bySearch.csv)).toEqual(['FILTER-B']);
+
+    // No filters: the full-workspace export is unchanged.
+    const all = await context.services.exports.shipmentsCsv({
+      organizationId: organization.id,
+      actorUserId: user.id,
+      includeCustomerEmail: false,
+    });
+    expect(trackingNumbers(all.csv)).toEqual(['FILTER-A', 'FILTER-B', 'FILTER-C']);
+  });
+});
+
 describe('CSV import (C4)', () => {
   it('maps columns, validates rows and reports every problem', async () => {
     const { organization, user } = await seedTenant(context, {

@@ -12,7 +12,7 @@ import { toCsv } from '@shipcheck/shared';
 import type { AppDatabase } from '../db/client.js';
 import { shipmentExceptions, shipments, trackingEvents } from '../db/schema.js';
 import type { AuditService } from './audit.service.js';
-import { carrierName } from './shipment.service.js';
+import { carrierName, shipmentFilters, type ShipmentFilterQuery } from './shipment.service.js';
 
 export class ExportService {
   constructor(
@@ -24,6 +24,13 @@ export class ExportService {
     organizationId: string;
     actorUserId: string;
     includeCustomerEmail: boolean;
+    /**
+     * When given, the export covers exactly the rows the shipment list would
+     * show for the same filters (archived shipments excluded). Without
+     * filters it keeps the original behaviour: every shipment, archived
+     * included.
+     */
+    filters?: ShipmentFilterQuery;
     requestId?: string | null;
   }): Promise<{ filename: string; csv: string; rowCount: number }> {
     const rows = await this.db
@@ -46,7 +53,11 @@ export class ExportService {
         openExceptions: sql<number>`(select count(*)::int from shipment_exceptions e where e.shipment_id = shipments.id and e.status in ('open','acknowledged'))`,
       })
       .from(shipments)
-      .where(eq(shipments.organizationId, input.organizationId))
+      .where(
+        input.filters
+          ? shipmentFilters(input.organizationId, input.filters)
+          : eq(shipments.organizationId, input.organizationId),
+      )
       .orderBy(asc(shipments.createdAt));
 
     const stamp = new Date().toISOString().slice(0, 10);
@@ -97,7 +108,7 @@ export class ExportService {
       action: 'export.generated',
       entityType: 'organization',
       entityId: input.organizationId,
-      metadata: { dataset: 'shipments', rowCount: rows.length, includeCustomerEmail: input.includeCustomerEmail },
+      metadata: { dataset: 'shipments', rowCount: rows.length, includeCustomerEmail: input.includeCustomerEmail, filtered: Boolean(input.filters) },
       requestId: input.requestId ?? null,
     });
 

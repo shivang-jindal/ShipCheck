@@ -322,6 +322,19 @@ export const rootCauseTrendQuerySchema = z.object({
 
 export const exportShipmentsSchema = z.object({
   includeCustomerEmail: z.boolean().default(false),
+  // Optional: export exactly the rows the shipment list shows for these
+  // filters. Omit for the full-workspace export.
+  filters: shipmentListQuerySchema
+    .pick({
+      q: true,
+      status: true,
+      carrierCode: true,
+      destinationCountry: true,
+      hasException: true,
+      from: true,
+      to: true,
+    })
+    .optional(),
 });
 
 export const schemaCatalog = {
