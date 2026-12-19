@@ -14,7 +14,7 @@
 
 import { and, desc, eq } from 'drizzle-orm';
 
-import { CARRIER_CATALOGUE, IMPORT_MAX_ROWS, parseCsv, toCsv } from '@shipcheck/shared';
+import { CARRIER_CATALOGUE, IMPORT_MAX_ROWS, isValidIsoDate, parseCsv, toCsv } from '@shipcheck/shared';
 
 import type { AppDatabase } from '../db/client.js';
 import { importRowErrors, imports } from '../db/schema.js';
@@ -38,7 +38,6 @@ export const SHIPMENT_CSV_COLUMNS = [
 export type ShipmentCsvColumn = (typeof SHIPMENT_CSV_COLUMNS)[number];
 
 const REQUIRED_COLUMN = 'tracking_number';
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 interface ParsedShipmentRow {
@@ -351,8 +350,10 @@ export class ImportService {
 
     for (const dateColumn of ['shipped_at', 'estimated_delivery_at'] as const) {
       const value = this.cell(headers, row, dateColumn, mapping);
-      if (value && !DATE_PATTERN.test(value)) {
-        return fail('invalid_date', `${dateColumn} must use the YYYY-MM-DD format.`);
+      // Shape AND calendar validity: "2026-02-31" would otherwise be stored
+      // as March 3 by the Date rollover.
+      if (value && !isValidIsoDate(value)) {
+        return fail('invalid_date', `${dateColumn} must be a real date in the YYYY-MM-DD format.`);
       }
     }
 

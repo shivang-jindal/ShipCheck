@@ -9,7 +9,7 @@ import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 
-import { IMPORT_MAX_BYTES, IMPORT_MAX_ROWS } from '@shipcheck/shared';
+import { IMPORT_MAX_BYTES, IMPORT_MAX_ROWS, fromColumnMapping, toColumnMapping } from '@shipcheck/shared';
 
 import { api, ApiError } from '../lib/api';
 import { usePermission, useSession } from '../lib/session';
@@ -54,10 +54,10 @@ interface ImportPreview {
 interface CommitResult {
   importId: string;
   created: number;
-  updated: number;
-  skipped: number;
+  invalidRows: number;
   failed: number;
-  message: string;
+  failures: Array<{ rowNumber: number; trackingNumber: string; reason: string }>;
+  note: string;
 }
 
 const TEMPLATE = 'tracking_number,carrier_code,order_reference,customer_name,customer_email,destination_country,shipped_at,estimated_delivery_at';
@@ -79,11 +79,12 @@ export function ImportsPage() {
       api.post<ImportPreview>(`/${activeOrganizationId}/imports/shipments/preview`, {
         filename: filename.trim() || 'upload.csv',
         content,
-        mapping,
+        // The API speaks column -> header; the selects below speak header -> column.
+        mapping: toColumnMapping(mapping),
       }),
     onSuccess: (data) => {
       setPreview(data);
-      setMapping(data.suggestedMapping);
+      setMapping(fromColumnMapping(data.suggestedMapping));
       commit.reset();
     },
   });
@@ -94,7 +95,9 @@ export function ImportsPage() {
       return api.post<CommitResult>(`/${activeOrganizationId}/imports/shipments/commit`, {
         filename: preview.filenameSafe,
         content,
-        mapping: preview.suggestedMapping,
+        mapping: toColumnMapping(mapping),
+        // The server refuses to write without an explicit confirmation.
+        confirm: true,
       });
     },
   });
@@ -188,13 +191,21 @@ export function ImportsPage() {
         <div className="space-y-4 lg:col-span-2">
           {result ? (
             <Card title="3. Import finished">
-              <div className="grid gap-3 sm:grid-cols-4">
+              <div className="grid gap-3 sm:grid-cols-3">
                 <MetricCard label="Created" value={result.created} />
-                <MetricCard label="Updated" value={result.updated} />
-                <MetricCard label="Skipped" value={result.skipped} />
                 <MetricCard label="Failed" value={result.failed} />
+                <MetricCard label="Invalid rows" value={result.invalidRows} />
               </div>
-              <p className="mt-3 text-meta text-ink-muted">{result.message}</p>
+              <p className="mt-3 text-meta text-ink-muted">{result.note}</p>
+              {result.failures.length > 0 ? (
+                <ul className="mt-2 space-y-1 text-meta text-ink-muted">
+                  {result.failures.slice(0, 10).map((failure) => (
+                    <li key={`${failure.rowNumber}-${failure.trackingNumber}`}>
+                      Row {failure.rowNumber} ({failure.trackingNumber}): {failure.reason}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
               <div className="mt-3 flex flex-wrap gap-2">
                 <Button variant="secondary" onClick={() => navigate(`/${activeOrganizationId}/shipments`)}>
                   View shipments
@@ -233,7 +244,7 @@ export function ImportsPage() {
                   <MetricCard label="Invalid" value={preview.invalidRows} />
                   <MetricCard
                     label="Columns mapped"
-                    value={`${Object.keys(preview.suggestedMapping).length}/${preview.headers.length}`}
+                    value={`${Object.values(mapping).filter(Boolean).length}/${preview.headers.length}`}
                   />
                 </div>
 
@@ -247,13 +258,9 @@ export function ImportsPage() {
                         {({ id }) => (
                           <Select
                             id={id}
-                            value={mapping[header] ?? preview.suggestedMapping[header] ?? ''}
+                            value={mapping[header] ?? ''}
                             onChange={(event) =>
-                              setMapping({
-                                ...preview.suggestedMapping,
-                                ...mapping,
-                                [header]: event.target.value,
-                              })
+                              setMapping({ ...mapping, [header]: event.target.value })
                             }
                           >
                             <option value="">Do not import</option>

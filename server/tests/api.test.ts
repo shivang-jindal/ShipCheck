@@ -359,6 +359,40 @@ describe('notification vocabulary', () => {
   });
 });
 
+describe('CSV import over HTTP', () => {
+  it('previews, then commits only with an explicit confirmation', async () => {
+    const organizationId = ownerA.organization.id;
+    const content = 'tracking_number,customer_email\nHTTP-IMP-1,buyer@example.com';
+
+    const preview = await agentA
+      .post(`/api/v1/${organizationId}/imports/shipments/preview`)
+      .send({ filename: 'http.csv', content, mapping: {} })
+      .expect(200);
+    expect(preview.body.validRows).toBe(1);
+
+    // The import UI used to omit this field, so every commit was rejected.
+    const refused = await agentA
+      .post(`/api/v1/${organizationId}/imports/shipments/commit`)
+      .send({ filename: 'http.csv', content, mapping: {} })
+      .expect(400);
+    expect(refused.body.error.code).toBe('VALIDATION_ERROR');
+
+    const committed = await agentA
+      .post(`/api/v1/${organizationId}/imports/shipments/commit`)
+      .send({ filename: 'http.csv', content, mapping: {}, confirm: true })
+      .expect(200);
+    expect(committed.body.created).toBe(1);
+    expect(committed.body.note).toBeTruthy();
+
+    const list = await agentA
+      .get(`/api/v1/${organizationId}/shipments?pageSize=100`)
+      .expect(200);
+    expect(
+      list.body.items.some((row: { trackingNumber: string }) => row.trackingNumber === 'HTTP-IMP-1'),
+    ).toBe(true);
+  });
+});
+
 describe('exception triage API', () => {
   it('serves the queue summary and bulk actions scoped to the tenant', async () => {
     const organizationId = ownerA.organization.id;

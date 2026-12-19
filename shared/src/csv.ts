@@ -35,6 +35,30 @@ export function toCsv(rows: readonly (readonly unknown[])[], header: readonly st
 }
 
 /**
+ * Column-mapping direction helpers.
+ *
+ * The API speaks `canonical column -> CSV header` (which header to read for
+ * each field). The mapping UI speaks `CSV header -> canonical column` (what
+ * each header becomes). Mixing the two silently ignores an operator's
+ * mapping, so the conversion lives in one tested place.
+ */
+export function toColumnMapping(byHeader: Record<string, string>): Record<string, string> {
+  const mapping: Record<string, string> = {};
+  for (const [header, column] of Object.entries(byHeader)) {
+    if (header && column) mapping[column] = header;
+  }
+  return mapping;
+}
+
+export function fromColumnMapping(byColumn: Record<string, string>): Record<string, string> {
+  const mapping: Record<string, string> = {};
+  for (const [column, header] of Object.entries(byColumn)) {
+    if (column && header) mapping[header] = column;
+  }
+  return mapping;
+}
+
+/**
  * Minimal RFC-4180 parser: handles quoted fields, escaped quotes, CRLF and
  * embedded newlines. Returns the header row plus data rows.
  */

@@ -482,6 +482,30 @@ describe('CSV import (C4)', () => {
     expect(preview.errors.map((error) => error.rowNumber).sort()).toEqual([3, 4]);
   });
 
+  it('rejects an impossible calendar date instead of silently rolling it over', async () => {
+    const { organization, user } = await seedTenant(context, {
+      email: 'baddate@test.local',
+      organizationName: 'Bad Date Co',
+    });
+
+    // 2026-02-31 matches YYYY-MM-DD but is not a real day: JavaScript would
+    // roll it over to 2026-03-03 and the shipment would be stored with the
+    // wrong date if only the shape were validated.
+    const csv = ['tracking_number,shipped_at,estimated_delivery_at', 'DATE-1,2026-02-31,2026-03-10'].join('\n');
+    const preview = await context.services.imports.preview({
+      organizationId: organization.id,
+      actorUserId: user.id,
+      filename: 'dates.csv',
+      content: csv,
+      mapping: {},
+    });
+
+    expect(preview.validRows).toBe(0);
+    expect(preview.errors).toHaveLength(1);
+    expect(preview.errors[0]?.errorCode).toBe('invalid_date');
+    expect(preview.errors[0]?.message).toContain('shipped_at');
+  });
+
   it('refuses to preview without a tracking_number column', async () => {
     const { organization, user } = await seedTenant(context, {
       email: 'nocol@test.local',
