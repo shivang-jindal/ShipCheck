@@ -708,12 +708,32 @@ export class ExceptionService {
       ? Math.max(0, Math.round((Date.now() - oldest.openedAt.getTime()) / 3_600_000))
       : 0;
 
+    // How long the active queue has been waiting, in coarse buckets: the
+    // oldest-open figure alone hides a long tail of stale rows.
+    const aging = (
+      await this.db
+        .select({
+          under24h: sql<number>`count(*) filter (where ${shipmentExceptions.openedAt} > now() - interval '24 hours')::int`,
+          oneToThreeDays: sql<number>`count(*) filter (where ${shipmentExceptions.openedAt} <= now() - interval '24 hours' and ${shipmentExceptions.openedAt} > now() - interval '3 days')::int`,
+          threeToSevenDays: sql<number>`count(*) filter (where ${shipmentExceptions.openedAt} <= now() - interval '3 days' and ${shipmentExceptions.openedAt} > now() - interval '7 days')::int`,
+          overSevenDays: sql<number>`count(*) filter (where ${shipmentExceptions.openedAt} <= now() - interval '7 days')::int`,
+        })
+        .from(shipmentExceptions)
+        .where(openWhere)
+    )[0];
+
     return {
       byStatus,
       bySeverity,
       totalOpen: open?.total ?? 0,
       unassignedOpen: open?.unassigned ?? 0,
       oldestOpenHours,
+      aging: {
+        under24h: aging?.under24h ?? 0,
+        oneToThreeDays: aging?.oneToThreeDays ?? 0,
+        threeToSevenDays: aging?.threeToSevenDays ?? 0,
+        overSevenDays: aging?.overSevenDays ?? 0,
+      }
     };
   }
 

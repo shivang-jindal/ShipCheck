@@ -331,6 +331,13 @@ export function ExceptionsPage() {
           <span className="text-meta text-ink-muted">
             Oldest open exception: <span className="tabular">{summary.data.oldestOpenHours}h</span>
           </span>
+          <span className="text-meta text-ink-muted">
+            Waiting:{' '}
+            <span className="tabular">&lt;24h {summary.data.aging.under24h}</span> ·{' '}
+            <span className="tabular">1–3d {summary.data.aging.oneToThreeDays}</span> ·{' '}
+            <span className="tabular">3–7d {summary.data.aging.threeToSevenDays}</span> ·{' '}
+            <span className="tabular">&gt;7d {summary.data.aging.overSevenDays}</span>
+          </span>
         </div>
       ) : null}
 

@@ -14,7 +14,8 @@ import {
 } from '@shipcheck/shared';
 
 import { createTestContext, seedTenant, type TestContext } from './harness.js';
-
+import { eq } from 'drizzle-orm';
+import { shipmentExceptions } from '../src/db/schema.js';
 let context: TestContext;
 
 beforeAll(async () => {
@@ -356,10 +357,22 @@ describe('exception triage queue', () => {
     expect(resolved.skipped).toHaveLength(1);
     expect(resolved.skipped[0]?.reason).toMatch(/Already resolved/);
 
+    // Backdate the still-active exception so the aging buckets are real.
+    await context.handle.db
+      .update(shipmentExceptions)
+      .set({ openedAt: new Date(Date.now() - 10 * 86_400_000) })
+      .where(eq(shipmentExceptions.status, 'acknowledged'));
+
     const summary = await context.services.exceptions.summary(organization.id);
     expect(summary.totalOpen).toBe(1);
     expect(summary.byStatus.acknowledged).toBe(1);
     expect(summary.unassignedOpen).toBe(0);
+    expect(summary.aging).toEqual({
+      under24h: 0,
+      oneToThreeDays: 0,
+      threeToSevenDays: 0,
+      overSevenDays: 1,
+    });
 
     // "Assigned to me" compares against the signed-in user id, not the string
     // "true", so it must never return someone else's rows.

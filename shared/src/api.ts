@@ -128,6 +128,13 @@ export interface ExceptionQueueSummary {
   totalOpen: number;
   unassignedOpen: number;
   oldestOpenHours: number;
+  /** Open/acknowledged exceptions bucketed by how long they have waited. */
+  aging: {
+    under24h: number;
+    oneToThreeDays: number;
+    threeToSevenDays: number;
+    overSevenDays: number;
+  };
 }
 
 /** Result of a bulk triage action: what changed and what was left alone. */

@@ -16,7 +16,7 @@
 - **Carrier-Agnostic**: REST adapter + webhook ingest — no carrier lock-in
 - **Tracking**: Manual entry + CSV import, public tracking pages
 - **Exceptions**: Delay/delivery/loss detection with severity & SLAs
-- **Triage Queue**: Summary counters, bulk acknowledge/assign/resolve/dismiss, team assignment
+- **Triage Queue**: Summary counters with open-exception aging buckets, bulk acknowledge/assign/resolve/dismiss, team assignment
 - **SLA Scorecards**: Per-carrier on-time delivery and exception acknowledge/resolve compliance against per-severity targets, with sample-size honesty
 - **Root-Cause Tagging**: Human-assigned causes on exceptions, with trends against the previous period
 - **ETA Analytics**: On-time rate, late-delivery delay and open shipments past their estimate
