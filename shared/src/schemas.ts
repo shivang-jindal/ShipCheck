@@ -14,10 +14,13 @@ import {
   SHIPMENT_STATUSES,
 } from './constants.js';
 
+import { isValidIsoDate } from './dates.js';
+
 const uuid = z.string().uuid();
 const isoDate = z
   .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected an ISO date (YYYY-MM-DD)');
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected an ISO date (YYYY-MM-DD)')
+  .refine(isValidIsoDate, 'Expected a real calendar date (YYYY-MM-DD)');
 
 export const idSchema = uuid;
 export const idParamSchema = z.object({ id: uuid });
